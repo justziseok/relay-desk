@@ -6,11 +6,22 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 \"$CLAUDE_PROJECT_DIR/.claude/hooks/require_convention_skill.py\"",
+            "command": "bash \"$CLAUDE_PROJECT_DIR/.claude/hooks/run-python.sh\" \"$CLAUDE_PROJECT_DIR/.claude/hooks/require_convention_skill.py\"",
             "timeout": 10
           }
         ]
       }
     ]
+  },
+  "extraKnownMarketplaces": {
+    "pstack-claude": {
+      "source": {
+        "source": "github",
+        "repo": "michael-denyer/pstack-claude"
+      }
+    }
+  },
+  "enabledPlugins": {
+    "pstack@pstack-claude": true
   }
 }

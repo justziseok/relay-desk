@@ -48,4 +48,5 @@ scripts/     레포 운영 스크립트(라벨 설정 등)
 
 - `.claude/settings.json`의 PreToolUse hook(`.claude/hooks/require_convention_skill.py`)이 `backend/`나 `web/` 파일을 고치기(Edit, Write, MultiEdit, NotebookEdit) 전에, 그 세션이나 서브에이전트가 해당 스킬을 읽었는지 검사합니다. 읽지 않았으면 수정을 막습니다.
 - 막히면 Skill 도구로 안내된 스킬을 불러온 뒤 다시 시도합니다. hook을 끄거나 우회하지 않습니다.
-- hook을 고치면 `python3 .claude/hooks/test_require_convention_skill.py`로 검사합니다.
+- hook은 `.claude/hooks/run-python.sh`가 실제로 실행되는 Python 3(python3, python, py -3 순서)를 찾아 실행합니다. Python이 없으면 경고만 남기고 건너뜁니다.
+- hook을 고치면 `bash .claude/hooks/run-python.sh .claude/hooks/test_require_convention_skill.py`로 검사합니다.
