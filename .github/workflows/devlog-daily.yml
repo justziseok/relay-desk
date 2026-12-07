@@ -5,6 +5,8 @@ name: devlog-daily
 on:
   schedule:
     - cron: "50 14 * * *"
+  push:
+    branches: [chore/23-devlog]
   workflow_dispatch:
     inputs:
       date:
@@ -23,6 +25,7 @@ concurrency:
 
 jobs:
   devlog:
+    if: github.event_name != 'push'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
