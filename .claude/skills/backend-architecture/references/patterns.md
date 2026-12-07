@@ -13,7 +13,7 @@ Java 21, Spring Boot 4.1 기준 예시입니다. 파일 하나에 최상위 타�
 ```java
 package com.relaydesk.common.error;
 
-public enum ErrorKind { INVALID, FORBIDDEN, NOT_FOUND, CONFLICT, TOO_MANY_REQUESTS, EXTERNAL }
+public enum ErrorKind { INVALID, UNAUTHORIZED, FORBIDDEN, NOT_FOUND, CONFLICT, TOO_MANY_REQUESTS, EXTERNAL }
 ```
 
 `common/error/ErrorCode.java`
@@ -82,6 +82,7 @@ public class GlobalExceptionHandler {
     private static HttpStatus toStatus(ErrorKind kind) {
         return switch (kind) {
             case INVALID -> HttpStatus.BAD_REQUEST;
+            case UNAUTHORIZED -> HttpStatus.UNAUTHORIZED; // INVALID_CREDENTIALS, REFRESH_TOKEN_INVALID
             case FORBIDDEN -> HttpStatus.FORBIDDEN;
             case NOT_FOUND -> HttpStatus.NOT_FOUND;
             case CONFLICT -> HttpStatus.CONFLICT;
@@ -119,6 +120,10 @@ public class MonthlyQuota {
 
     private long reservedTokens;
 
+    private Instant createdAt;
+
+    private Instant updatedAt;
+
     protected MonthlyQuota() {
     }
 
@@ -133,6 +138,17 @@ public class MonthlyQuota {
 
     public static MonthlyQuota open(long memberId, YearMonth month, long limitTokens) {
         return new MonthlyQuota(memberId, month, limitTokens);
+    }
+
+    @PrePersist
+    void onCreate() {
+        createdAt = Instant.now();
+        updatedAt = createdAt;
+    }
+
+    @PreUpdate
+    void onUpdate() {
+        updatedAt = Instant.now();
     }
 
     public long remaining() {
@@ -250,6 +266,12 @@ package com.relaydesk.usage.domain;
 public interface MonthlyQuotaRepository {
     MonthlyQuota save(MonthlyQuota quota);
 
+    /** 잠그지 않고 그달 행이 있는지만 봅니다. */
+    boolean exists(long memberId, YearMonth month);
+
+    /** 그달 행이 없을 때만 넣습니다. 이미 있으면 아무것도 바꾸지 않습니다. 동시에 불려도 유니크 키 때문에 한 행만 남습니다. 예약 트랜잭션 안에서 부르지 않습니다(ADR 0006). */
+    void insertIfAbsent(long memberId, YearMonth month, long limitTokens);
+
     /** 행 잠금(SELECT ... FOR UPDATE)을 잡고 읽습니다. 트랜잭션 안에서만 부릅니다. */
     Optional<MonthlyQuota> findForUpdate(long memberId, YearMonth month);
 
@@ -272,6 +294,19 @@ public interface MonthlyQuotaJpaRepository extends JpaRepository<MonthlyQuota, L
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select q from MonthlyQuota q where q.memberId = :memberId and q.quotaMonth = :month")
     Optional<MonthlyQuota> findForUpdate(@Param("memberId") long memberId, @Param("month") String month);
+
+    boolean existsByMemberIdAndQuotaMonth(long memberId, String quotaMonth);
+
+    // insert ignore는 유니크 위반 말고 다른 오류(값 잘림 등)도 경고로 삼키므로 쓰지 않음.
+    // 시각은 UTC로 저장하므로 now(6)가 아니라 utc_timestamp(6)를 씀(now는 세션 시간대를 따름)
+    @Modifying
+    @Query(value = """
+            insert into monthly_quota
+                (member_id, quota_month, limit_tokens, used_tokens, reserved_tokens, created_at, updated_at)
+            values (:memberId, :month, :limit, 0, 0, utc_timestamp(6), utc_timestamp(6))
+            on duplicate key update id = id
+            """, nativeQuery = true)
+    void insertIfAbsent(@Param("memberId") long memberId, @Param("month") String month, @Param("limit") long limit);
 }
 ```
 
@@ -291,6 +326,16 @@ public class MonthlyQuotaPersistenceAdapter implements MonthlyQuotaRepository {
     @Override
     public MonthlyQuota save(MonthlyQuota quota) {
         return jpa.save(quota);
+    }
+
+    @Override
+    public boolean exists(long memberId, YearMonth month) {
+        return jpa.existsByMemberIdAndQuotaMonth(memberId, month.toString());
+    }
+
+    @Override
+    public void insertIfAbsent(long memberId, YearMonth month, long limitTokens) {
+        jpa.insertIfAbsent(memberId, month.toString(), limitTokens);
     }
 
     @Override
@@ -323,18 +368,39 @@ package com.relaydesk.usage.application.service;
 @Service
 public class QuotaService {
     private final MonthlyQuotaRepository quotas;
-    private final Clock clock; // Clock 빈은 usage/config에서 등록합니다
+    private final UsageProperties properties;
+    private final Clock clock; // usage/config에서 Asia/Seoul로 등록합니다. 월 경계가 KST입니다
+    private final TransactionTemplate requiresNew;
 
-    public QuotaService(MonthlyQuotaRepository quotas, Clock clock) {
+    public QuotaService(
+            MonthlyQuotaRepository quotas, UsageProperties properties, Clock clock,
+            PlatformTransactionManager transactionManager) {
         this.quotas = quotas;
+        this.properties = properties;
         this.clock = clock;
+        this.requiresNew = new TransactionTemplate(transactionManager);
+        this.requiresNew.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
     }
 
-    @Transactional(propagation = Propagation.MANDATORY)
-    public Reservation reserve(long memberId, int promptChars) {
+    /**
+     * 예약 트랜잭션보다 먼저, 트랜잭션 밖에서 부릅니다. 그달 행이 없으면 기본 한도로 만들어 커밋하고 그 달을 돌려줍니다.
+     * 행 생성을 예약과 같은 트랜잭션에 두면 중복 키 공유 잠금과 FOR UPDATE가 엇갈려 데드락이 납니다(ADR 0006).
+     */
+    @Transactional(propagation = Propagation.NEVER)
+    public YearMonth openMonth(long memberId) {
         YearMonth month = YearMonth.now(clock);
+        if (!quotas.exists(memberId, month)) {
+            requiresNew.executeWithoutResult(
+                    status -> quotas.insertIfAbsent(memberId, month, properties.defaultMonthlyLimitTokens()));
+        }
+        return month;
+    }
+
+    /** openMonth가 돌려준 달을 받습니다. 월이 바뀌는 순간에도 만든 행과 잠글 행이 같은 달입니다. */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public Reservation reserve(long memberId, YearMonth month, int promptChars) {
         long tokens = TokenEstimatePolicy.forPrompt(promptChars);
-        // 행 잠금으로 같은 회원의 동시 요청을 줄 세운 뒤, 한도 비교는 도메인 메서드가 합니다
+        // 행 잠금 하나로 같은 회원의 동시 요청을 줄 세운 뒤, 한도 비교는 도메인 메서드가 합니다
         quotas.getForUpdate(memberId, month).reserve(tokens);
         return new Reservation(memberId, month, tokens);
     }
@@ -347,6 +413,40 @@ public class QuotaService {
     @Transactional(propagation = Propagation.MANDATORY)
     public void release(Reservation reservation) {
         quotas.getForUpdate(reservation.memberId(), reservation.month()).release(reservation.tokens());
+    }
+}
+```
+
+`usage/config/UsageProperties.java`
+
+```java
+package com.relaydesk.usage.config;
+
+/** usage.default-monthly-limit-tokens=200000, usage.rate-limit.member-per-minute=20, usage.rate-limit.department-per-minute=200 */
+@ConfigurationProperties("usage")
+public record UsageProperties(long defaultMonthlyLimitTokens, RateLimit rateLimit) {
+    public UsageProperties {
+        if (defaultMonthlyLimitTokens < 0) {
+            throw new IllegalArgumentException("기본 한도는 0 이상이어야 합니다: " + defaultMonthlyLimitTokens);
+        }
+    }
+
+    public record RateLimit(int memberPerMinute, int departmentPerMinute) {
+    }
+}
+```
+
+`usage/config/UsageConfig.java`
+
+```java
+package com.relaydesk.usage.config;
+
+@Configuration
+@EnableConfigurationProperties(UsageProperties.class)
+public class UsageConfig {
+    @Bean
+    public Clock clock() {
+        return Clock.system(ZoneId.of("Asia/Seoul"));
     }
 }
 ```
@@ -1193,11 +1293,14 @@ public class SendMessageUseCase {
     }
 
     public SendMessageResult execute(SendMessageCommand command) {
+        // 0. 트랜잭션 밖: 그달 한도 행이 없으면 만들어 따로 커밋(ADR 0006)
+        YearMonth month = quota.openMonth(command.memberId());
+
         // 1. 짧은 트랜잭션: 마스킹(차단이면 여기서 끝) → 질문 저장 → 한도 예약을 함께 커밋
         Prepared prepared = tx.execute(status -> {
             MaskResult masked = masking.mask(command.content());
             recorder.recordQuestion(command, masked.text());
-            Reservation reservation = quota.reserve(command.memberId(), masked.text().length());
+            Reservation reservation = quota.reserve(command.memberId(), month, masked.text().length());
             return new Prepared(masked, reservation);
         });
 

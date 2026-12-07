@@ -260,7 +260,22 @@ class SendMessageUseCaseTest {
             return null;
         }).when(tx).executeWithoutResult(any());
         when(masking.mask("안녕")).thenReturn(new MaskResult("안녕", 0));
-        when(quota.reserve(7L, 2)).thenReturn(reservation);
+        when(quota.openMonth(7L)).thenReturn(YearMonth.of(2026, 12));
+        when(quota.reserve(7L, YearMonth.of(2026, 12), 2)).thenReturn(reservation);
+    }
+
+    @Test
+    @DisplayName("한도 행 준비는 예약 트랜잭션보다 먼저, 트랜잭션 밖에서 한다")
+    void opensMonthBeforeReservationTransaction() {
+        when(completions.complete(eq(1L), anyList())).thenReturn(new CompletionOutcome(1L, "반가워요", 5, 7, 10, false));
+        when(recorder.recordAnswer(any(), any(), anyInt())).thenReturn(mock(Message.class));
+
+        useCase.execute(command);
+
+        InOrder order = inOrder(quota, tx);
+        order.verify(quota).openMonth(7L);
+        order.verify(tx).execute(any());
+        order.verify(quota).reserve(7L, YearMonth.of(2026, 12), 2);
     }
 
     @Test
@@ -347,6 +362,114 @@ class MonthlyQuotaConcurrencyTest {
         assertThat(succeeded).hasValue(5);
         MonthlyQuota after = tx.execute(status -> quotas.getForUpdate(1L, month));
         assertThat(after.getReservedTokens()).isEqualTo(10_000);
+    }
+}
+```
+
+행 생성(`openMonth`)과 예약(`reserve`)을 함께 거치는 경로는 `QuotaService`를 붙여 따로 확인합니다. 이 경로는 메시지 전송과 똑같이 `openMonth`를 트랜잭션 밖에서 부르고, 그다음 트랜잭션 안에서 `reserve`를 부릅니다. 한도 초과(`QUOTA_EXCEEDED`)가 아닌 예외, 특히 데드락(MySQL 1213)이 하나라도 나면 실패합니다(ADR 0006).
+
+`usage/application/service/QuotaServiceConcurrencyTest.java`
+
+```java
+package com.relaydesk.usage.application.service;
+
+@DataJpaTest(properties = "spring.jpa.hibernate.ddl-auto=create-drop")
+@AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
+@Transactional(propagation = Propagation.NOT_SUPPORTED) // openMonth는 트랜잭션 밖에서만 부를 수 있음
+@Import({MonthlyQuotaPersistenceAdapter.class, QuotaService.class, QuotaServiceConcurrencyTest.Config.class})
+@Testcontainers
+class QuotaServiceConcurrencyTest {
+    // 글자 수 0이면 예상 토큰은 MAX_OUTPUT_TOKENS(2,048)라서, 기본 한도 10,240이면 정확히 5건이 들어감
+    private static final long LIMIT = 5 * TokenEstimatePolicy.MAX_OUTPUT_TOKENS;
+
+    @Container
+    @ServiceConnection
+    static MySQLContainer mysql = new MySQLContainer("mysql:8.4");
+
+    @Autowired
+    QuotaService quota;
+
+    @Autowired
+    MonthlyQuotaRepository quotas;
+
+    @Autowired
+    PlatformTransactionManager transactionManager;
+
+    @Autowired
+    DataSource dataSource;
+
+    @TestConfiguration
+    static class Config {
+        @Bean
+        Clock clock() {
+            return Clock.fixed(Instant.parse("2026-12-07T03:00:00Z"), ZoneId.of("Asia/Seoul"));
+        }
+
+        @Bean
+        UsageProperties usageProperties() {
+            return new UsageProperties(LIMIT, new UsageProperties.RateLimit(20, 200));
+        }
+    }
+
+    @Test
+    @DisplayName("그달 행이 없을 때 동시에 10건을 보내면 행은 1개만 생기고 5건만 예약된다")
+    void createsOneRowWhenMonthIsMissing() throws InterruptedException {
+        Outcome outcome = sendConcurrently(1L, 10);
+
+        assertThat(outcome.unexpected()).isEmpty();
+        assertThat(outcome.succeeded()).hasValue(5);
+        Integer rows = new JdbcTemplate(dataSource).queryForObject(
+                "select count(*) from monthly_quota where member_id = 1 and quota_month = '2026-12'", Integer.class);
+        assertThat(rows).isEqualTo(1);
+        assertThat(reservedTokens(1L)).isEqualTo(LIMIT);
+    }
+
+    @Test
+    @DisplayName("그달 행이 있을 때 동시에 10건을 보내면 데드락 없이 정확히 5건만 예약된다")
+    void reservesWithoutDeadlockWhenMonthExists() throws InterruptedException {
+        quota.openMonth(2L);
+
+        Outcome outcome = sendConcurrently(2L, 10);
+
+        assertThat(outcome.unexpected()).isEmpty(); // 데드락(1213)이 나면 여기에 담김
+        assertThat(outcome.succeeded()).hasValue(5);
+        assertThat(reservedTokens(2L)).isEqualTo(LIMIT);
+    }
+
+    /** 메시지 전송과 같은 순서: 트랜잭션 밖에서 openMonth → 트랜잭션 안에서 reserve. */
+    private Outcome sendConcurrently(long memberId, int requests) throws InterruptedException {
+        TransactionTemplate tx = new TransactionTemplate(transactionManager);
+        Outcome outcome = new Outcome(new AtomicInteger(), new ConcurrentLinkedQueue<>());
+        CountDownLatch start = new CountDownLatch(1);
+        try (ExecutorService pool = Executors.newFixedThreadPool(requests)) {
+            for (int i = 0; i < requests; i++) {
+                pool.submit(() -> {
+                    start.await();
+                    try {
+                        YearMonth month = quota.openMonth(memberId);
+                        tx.executeWithoutResult(status -> quota.reserve(memberId, month, 0));
+                        outcome.succeeded().incrementAndGet();
+                    } catch (BusinessException e) {
+                        if (e.getError() != QuotaError.QUOTA_EXCEEDED) {
+                            outcome.unexpected().add(e);
+                        }
+                    } catch (RuntimeException e) {
+                        outcome.unexpected().add(e);
+                    }
+                    return null;
+                });
+            }
+            start.countDown();
+        }
+        return outcome;
+    }
+
+    private long reservedTokens(long memberId) {
+        TransactionTemplate tx = new TransactionTemplate(transactionManager);
+        return tx.execute(status -> quotas.getForUpdate(memberId, YearMonth.of(2026, 12)).getReservedTokens());
+    }
+
+    private record Outcome(AtomicInteger succeeded, Queue<Exception> unexpected) {
     }
 }
 ```
