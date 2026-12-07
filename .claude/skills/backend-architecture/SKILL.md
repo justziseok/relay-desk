@@ -192,15 +192,13 @@ pstack 없이 작업할 때의 순서입니다. pstack을 쓸 때는 pstack 워�
 - **분당 요청 제한(F-11):** Redis 고정 창, 회원 20회/분, 부서 200회/분(`usage.rate-limit.*`). Redis 장애 때는 통과시키고 경고 로그를 남깁니다.
 - **actuator:** 외부에는 `health`만 열고, `prometheus`·`metrics`는 `management.server.port`로만 냅니다.
 - **FK:** 같은 컨텍스트 안에서만 겁니다([ADR 0004](../../../docs/adr/0004-foreign-keys.md)).
+- **버전과 테스트 도구:** Spring Boot 4.1.3, Gradle 9.9.3, Java 21 toolchain, ArchUnit 1.5.1, WireMock 3.13.2, 패키지 루트 `com.relaydesk`([#28](https://github.com/justziseok/relay-desk/issues/28)). 패치는 Dependabot PR로 받습니다.
 
 ## 아직 정하지 않은 것
 
-- **예시 코드 컴파일 확인:** [references/patterns.md](references/patterns.md)와 [references/testing.md](references/testing.md)의 Java 예시는 모두 문법 검사를 통과했고, domain 코드는 실제로 컴파일해 도메인 테스트 기대값까지 확인했습니다. Spring을 쓰는 코드는 `backend/`를 처음 만드는 PR에서 그대로 컴파일하고 테스트를 돌려 확인한 뒤 이 항목을 지웁니다.
-- **Spring Boot 정확한 버전:** 4.1 계열을 가정합니다. 첫 PR에서 고정합니다.
+- **예시 코드 컴파일 확인:** common과 usage 예시, 테스트 4개(`ArchitectureTest`, `SourceRulesTest`, `MonthlyQuotaTest`, `MonthlyQuotaConcurrencyTest`)는 `backend/`에서 그대로 컴파일하고 실행해 확인했습니다(#27). guard, gateway, chat, audit 예시는 그 컨텍스트를 처음 만드는 PR에서 옮겨 컴파일하고 이 항목을 고칩니다.
 - **토큰 단위 스트리밍:** MVP는 제공사 응답을 다 받은 뒤 SSE `delta` 한 번으로 보냅니다(예시 코드 모양 그대로). 토큰 단위 스트리밍은 확장 단계이고, 그때 대체 전환은 첫 토큰을 보내기 전까지만 합니다. 연결이 중간에 끊겼을 때 정산 규칙은 그 구현 때 정합니다.
 - **마이그레이션 도구:** Flyway를 가정합니다. ERD를 확정할 때 정합니다.
-- **ArchUnit:** `backend/`를 만들 때 함께 넣고, type:decision Issue로 확정합니다.
-- **패키지 루트:** `com.relaydesk`로 가정합니다.
 
 ## 참고
 

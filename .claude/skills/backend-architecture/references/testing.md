@@ -11,11 +11,11 @@
 
 테스트 위치는 main과 같은 패키지(`src/test/java/com/relaydesk/<context>/<계층>/`)입니다. 테스트 이름은 `@DisplayName`에 한국어로 적습니다. import는 생략했습니다.
 
-**검증 상태:** 모든 예시는 Java 21 문법 검사를 통과했습니다. 도메인 테스트 두 개의 기대값은 실제로 실행해 맞는 것을 확인했습니다. 나머지는 `backend/`를 처음 만드는 PR에서 실행해 확인합니다. 그때 아래 두 가지도 일부러 깨뜨려 확인합니다: 다른 컨텍스트의 domain을 import하면 `ArchitectureTest`가 실패하는지, `findForUpdate`의 `@Lock`을 빼면 동시성 테스트가 실패하는지.
+**검증 상태:** 모든 예시는 Java 21 문법 검사를 통과했습니다. `ArchitectureTest`, `SourceRulesTest`, `MonthlyQuotaTest`, `MonthlyQuotaConcurrencyTest`는 `backend/`에서 그대로 실행해 통과했고, 일부러 깨뜨려 실패하는 것도 확인했습니다(#27). 다른 컨텍스트의 domain을 import하면 `ArchitectureTest`의 컨텍스트 규칙이 실패하고, `findForUpdate`의 `@Lock`을 빼면 동시성 테스트에서 10건이 모두 예약에 성공해 실패합니다. 나머지 예시는 그 코드를 만드는 PR에서 실행해 확인합니다.
 
 ## 의존성
 
-버전은 첫 PR에서 고정합니다. ArchUnit과 WireMock을 스택에 넣는 것은 type:decision Issue로 확정합니다.
+버전은 Spring Boot 4.1.3 BOM을 따르고, BOM에 없는 WireMock과 ArchUnit만 직접 고정합니다. WireMock 4.x는 아직 베타라 3.x를 씁니다(#28).
 
 ```groovy
 testImplementation 'org.springframework.boot:spring-boot-starter-test'
@@ -23,8 +23,8 @@ testImplementation 'org.springframework.boot:spring-boot-starter-data-jpa-test'
 testImplementation 'org.springframework.boot:spring-boot-testcontainers'
 testImplementation 'org.testcontainers:testcontainers-junit-jupiter'
 testImplementation 'org.testcontainers:testcontainers-mysql'
-testImplementation 'org.wiremock:wiremock-standalone:<버전>'
-testImplementation 'com.tngtech.archunit:archunit-junit5:<버전>'
+testImplementation 'org.wiremock:wiremock-standalone:3.13.2'
+testImplementation 'com.tngtech.archunit:archunit-junit5:1.5.1'
 ```
 
 ## 아키텍처 테스트
@@ -311,14 +311,14 @@ class SendMessageUseCaseTest {
 
 ## 동시성 테스트
 
-한도 정합성은 실제 MySQL에서 스레드를 동시에 돌려 확인합니다. `@DataJpaTest`는 테스트마다 트랜잭션을 걸기 때문에 `NOT_SUPPORTED`로 끄고, 스레드마다 따로 커밋합니다. 마이그레이션 도구를 정하기 전까지는 `ddl-auto=create-drop`을 씁니다.
+한도 정합성은 실제 MySQL에서 스레드를 동시에 돌려 확인합니다. `@DataJpaTest`는 테스트마다 트랜잭션을 걸기 때문에 `NOT_SUPPORTED`로 끄고, 스레드마다 따로 커밋합니다. 마이그레이션 도구를 정하기 전까지는 `ddl-auto=create`를 씁니다. `create-drop`은 쓰지 않습니다. `@Container` 컨테이너는 테스트 클래스가 끝나면 멈추는데, 캐시된 Spring 컨텍스트는 JVM이 끝날 때 닫히면서 이미 멈춘 DB에 drop을 보내 커넥션을 30초 기다립니다(#28).
 
 `usage/adapter/persistence/MonthlyQuotaConcurrencyTest.java`
 
 ```java
 package com.relaydesk.usage.adapter.persistence;
 
-@DataJpaTest(properties = "spring.jpa.hibernate.ddl-auto=create-drop")
+@DataJpaTest(properties = "spring.jpa.hibernate.ddl-auto=create")
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
 @Transactional(propagation = Propagation.NOT_SUPPORTED) // 테스트 트랜잭션을 끄고 스레드마다 따로 커밋
 @Import(MonthlyQuotaPersistenceAdapter.class)
@@ -373,7 +373,7 @@ class MonthlyQuotaConcurrencyTest {
 ```java
 package com.relaydesk.usage.application.service;
 
-@DataJpaTest(properties = "spring.jpa.hibernate.ddl-auto=create-drop")
+@DataJpaTest(properties = "spring.jpa.hibernate.ddl-auto=create")
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
 @Transactional(propagation = Propagation.NOT_SUPPORTED) // openMonth는 트랜잭션 밖에서만 부를 수 있음
 @Import({MonthlyQuotaPersistenceAdapter.class, QuotaService.class, QuotaServiceConcurrencyTest.Config.class})
@@ -527,7 +527,7 @@ class GeminiLlmClientTest {
 
 ```java
 @SpringBootTest(properties = {
-        "spring.jpa.hibernate.ddl-auto=create-drop",
+        "spring.jpa.hibernate.ddl-auto=create",
         "auth.jwt-secret=test-secret-test-secret-test-secret-0123",
         "llm.fake.enabled=true",
         "llm.fake.delay-ms=0"})
