@@ -26,7 +26,7 @@ fi
 
 if [[ -z "$number" ]] && ! $find_only; then
   url=$(gh issue create --title "$title" --label devlog \
-    --body "본문 표는 devlog-daily 워크플로가 매일 23:50 KST에 갱신합니다. 세션 기록은 댓글로 남깁니다.")
+    --body "본문 표는 devlog-daily 워크플로가 다음 날 00:10 KST에 채우고 이 Issue를 닫습니다. 세션 기록은 댓글로 남깁니다(닫힌 뒤에도 가능).")
   number="${url##*/}"
 fi
 [[ -n "$number" ]] && echo "$number"

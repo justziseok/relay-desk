@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # KST 하루 동안 머지된 PR, 닫힌 Issue, 새 trouble Issue, ai-caught PR을 표로 모아
-# 그날 devlog Issue 본문에 씁니다. 본문만 바꾸고 세션 댓글은 건드리지 않습니다.
+# 그날 devlog Issue 본문에 쓰고 Issue를 닫습니다. 본문만 바꾸고 세션 댓글은 건드리지 않습니다.
 # 실행: scripts/devlog-daily.sh [YYYY-MM-DD] [--dry-run]   (날짜 생략 시 KST 오늘, --dry-run은 본문만 출력)
 set -euo pipefail
 
@@ -91,4 +91,8 @@ else
   number=$("$script_dir/devlog-issue.sh" "$day")
 fi
 gh issue edit "$number" --body "$body" >/dev/null
-echo "devlog Issue #$number 본문을 갱신했습니다 ($day)."
+# 지난 일지가 열린 Issue 목록에 쌓이지 않게 닫습니다. 닫힌 Issue에도 댓글은 달 수 있습니다.
+if [[ "$(gh issue view "$number" --json state --jq .state)" == "OPEN" ]]; then
+  gh issue close "$number" --reason completed >/dev/null
+fi
+echo "devlog Issue #$number 본문을 갱신하고 닫았습니다 ($day)."

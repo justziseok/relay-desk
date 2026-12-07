@@ -37,7 +37,7 @@ scripts/     레포 운영 스크립트(라벨 설정 등)
 ## 기록
 
 - 실패를 해결하면 `/record-issue`로 type:trouble Issue를 남깁니다. 실패는 PostToolUseFailure hook이 `.claude/logs/failures.jsonl`(gitignore)에 모읍니다.
-- 세션을 마칠 때는 `/devlog`로 그날 devlog Issue에 세션 기록을 댓글로 남깁니다.
+- 세션을 마칠 때는 `/devlog`로 그날 devlog Issue에 세션 기록을 댓글로 남깁니다. 그 Issue는 다음 날 00:10 KST에 `devlog-daily` 워크플로가 표를 채우고 닫으며, 닫힌 뒤에도 댓글은 달 수 있습니다.
 - 면접에 쓸 만한 trouble Issue에는 `story` 라벨을 붙이고 `/write-story`로 초안을 씁니다.
 
 ## PR과 리뷰
