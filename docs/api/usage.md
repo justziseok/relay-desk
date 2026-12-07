@@ -15,7 +15,7 @@
 
 | 동작 | 언제 | `monthly_quota` 변화 |
 | --- | --- | --- |
-| 행 생성 | 그달 첫 예약 직전 | 행이 없으면 `INSERT IGNORE`로 기본 한도(`usage.default-monthly-limit-tokens=200000`) 행을 만듦. 동시에 두 요청이 와도 유니크 키 때문에 한 행만 생김([ADR 0006](../adr/0006-quota-row-auto-create.md)) |
+| 행 생성 | 그달 첫 메시지 전송, 예약 트랜잭션 전 | 그달 행이 없으면 예약 트랜잭션 전에 별도의 짧은 트랜잭션(`REQUIRES_NEW`)에서 `insert ... on duplicate key update id = id`로 만듦. 기본 한도는 `usage.default-monthly-limit-tokens=200000`. 동시에 여러 요청이 와도 유니크 키 때문에 한 행만 생김([ADR 0006](../adr/0006-quota-row-auto-create.md)) |
 | 예약(reserve) | 메시지 전송 트랜잭션 1 | `reserved_tokens += 예상 토큰`. `limit - used - reserved`보다 크면 `QUOTA_EXCEEDED` |
 | 정산(settle) | 트랜잭션 2 | `reserved_tokens -= 예약`, `used_tokens += 실제`. 실제가 예약보다 커도 기록함 |
 | 해제(release) | 모든 모델 실패 | `reserved_tokens -= 예약` |
@@ -80,7 +80,7 @@ S-08 사용자별 한도 열입니다. 키셋, `member_id` 오름차순.
 
 ## PUT /api/v1/admin/members/{memberId}/quota
 
-이번 달 한도를 바꿉니다. 지난달은 바꿀 수 없습니다. 이번 달 행이 없으면 새 한도로 만들고, 있으면 행을 잠근 뒤 `limit_tokens`만 바꿉니다. 바꾼 한도는 이번 달 행에만 적용되고 다음 달은 다시 기본 한도로 시작합니다.
+이번 달 한도를 바꿉니다. 지난달은 바꿀 수 없습니다. 이번 달 행이 없으면 메시지 전송과 같은 방법으로 먼저 만들고, 그다음 트랜잭션에서 행을 잠근 뒤 `limit_tokens`만 바꿉니다. 바꾼 한도는 이번 달 행에만 적용되고 다음 달은 다시 기본 한도로 시작합니다.
 
 요청 `{ "limitTokens": 800000 }`(0 이상). 응답 `200 OK`는 위 목록 항목과 같은 모양입니다.
 

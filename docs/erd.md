@@ -285,7 +285,7 @@ erDiagram
 
 ### monthly_quota
 
-회원 한 명의 한 달 토큰 한도입니다. 행은 그달 첫 예약 때 `INSERT IGNORE`로 기본 한도(`usage.default-monthly-limit-tokens=200000`)를 넣어 만들고([ADR 0006](adr/0006-quota-row-auto-create.md)), 예약·정산·해제·한도 조정은 모두 이 행을 `SELECT ... FOR UPDATE`로 잠근 뒤 바꿉니다([ADR 0002](adr/0002-quota-pessimistic-lock.md)). 한도는 회원별로만 있고 부서 한도 테이블은 없습니다. 부서 상한은 확장 단계입니다.
+회원 한 명의 한 달 토큰 한도입니다. 행은 그달 첫 메시지 전송 때 예약 트랜잭션보다 먼저 별도 트랜잭션에서 `insert ... on duplicate key update id = id`로 기본 한도(`usage.default-monthly-limit-tokens=200000`)를 넣어 만들고([ADR 0006](adr/0006-quota-row-auto-create.md)), 예약·정산·해제·한도 조정은 모두 이 행을 `SELECT ... FOR UPDATE`로 잠근 뒤 바꿉니다([ADR 0002](adr/0002-quota-pessimistic-lock.md)). 한도는 회원별로만 있고 부서 한도 테이블은 없습니다. 부서 상한은 확장 단계입니다.
 
 | 컬럼 | 타입 | 제약 |
 | --- | --- | --- |
@@ -301,7 +301,7 @@ erDiagram
 
 | 인덱스 | 컬럼 | 이유 |
 | --- | --- | --- |
-| `uk_monthly_quota_member_month` | UNIQUE (`member_id`, `quota_month`) | E1. 잠금 쿼리가 유니크 등치 조회라 InnoDB가 그 레코드 하나만 잠금(갭 락 없음). 같은 달 행이 둘 생기지 않게 함. 첫 예약 두 건이 동시에 와도 `INSERT IGNORE` 하나만 들어가고 다른 하나는 무시됨. S-08의 `member_id IN (...) AND quota_month=?`도 이 인덱스를 씀 |
+| `uk_monthly_quota_member_month` | UNIQUE (`member_id`, `quota_month`) | E1. 잠금 쿼리가 유니크 등치 조회라 InnoDB가 그 레코드 하나만 잠금(갭 락 없음). 같은 달 행이 둘 생기지 않게 함. 첫 요청 여러 건이 동시에 행을 만들어도 하나만 들어가고 나머지는 기존 행을 그대로 둠(`on duplicate key update id = id`). S-08의 `member_id IN (...) AND quota_month=?`도 이 인덱스를 씀 |
 
 ### usage_record
 

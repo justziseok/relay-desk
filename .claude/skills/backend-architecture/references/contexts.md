@@ -20,7 +20,8 @@
 
 채팅 메시지 하나가 지나는 순서입니다. `chat`의 `SendMessageUseCase`가 조율합니다.
 
-1. **트랜잭션 1:** 대화 주인 확인(chat) → 허용 모델 확인(`gateway.ModelAccessService`) → 마스킹(`guard.MaskingService`, 차단이면 여기서 거절) → 한도 예약(`usage.QuotaService.reserve`, 그달 행이 없으면 기본 한도로 만든 뒤 잠금) → 마스킹된 사용자 메시지 저장
+0. **트랜잭션 밖:** 그달 한도 행 준비(`usage.QuotaService.openMonth`). 없으면 별도 짧은 트랜잭션에서 만들고 그 달을 돌려줍니다. 예약 트랜잭션에서 만들면 데드락이 납니다(ADR 0006).
+1. **트랜잭션 1:** 대화 주인 확인(chat) → 허용 모델 확인(`gateway.ModelAccessService`) → 마스킹(`guard.MaskingService`, 차단이면 여기서 거절) → 한도 예약(`usage.QuotaService.reserve`, 0단계의 달로 행 잠금 하나) → 마스킹된 사용자 메시지 저장
 2. **트랜잭션 밖:** 모델 호출(`gateway.CompletionService.complete`). 기본 모델이 사용 불가면 대체 모델로 넘어갑니다.
 3. **트랜잭션 2:** 응답 메시지 저장 → 실제 토큰으로 정산(`usage.QuotaService.settle`) → `CompletionRecorded` 이벤트 기록. 모든 모델이 실패하면 예약을 풀고(`release`) 실패 이벤트를 남깁니다.
 

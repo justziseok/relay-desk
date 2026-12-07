@@ -175,6 +175,7 @@ pstack 없이 작업할 때의 순서입니다. pstack을 쓸 때는 pstack 워�
 - 업무 규칙이 유스케이스에 있고 엔티티에는 getter만 있는가(빈약한 도메인)
 - 이벤트를 트랜잭션 밖에서 기록하는가, 외부로 보내는 소비자에 멱등 처리가 없는가
 - 거절 경로의 `RequestRejected`를 롤백될 트랜잭션 1 안에서 기록하는가(같이 사라짐)
+- 한 트랜잭션에서 같은 행에 중복 키 INSERT(`insert ignore` 등)를 한 뒤 `FOR UPDATE`로 잠그는가(READ COMMITTED에서는 데드락, REPEATABLE READ에서는 PK 끝 잠금 때문에 모든 회원이 한 줄로 섬. ADR 0006)
 - 구현이 하나뿐인 인터페이스를 추가했는가
 - 한 파일에 최상위 타입이 둘 이상이거나, 150줄을 넘겨서 나눌 때가 됐는가
 - Command·Result·Request·Response가 `dto/` 밖에 있거나, 설정 클래스가 `config/` 밖에 있는가
@@ -186,7 +187,7 @@ pstack 없이 작업할 때의 순서입니다. pstack을 쓸 때는 pstack 워�
 
 - **시간대:** 월·일 경계는 Asia/Seoul입니다. `Clock` 빈은 Asia/Seoul로 등록하고, 시각 값은 UTC로 저장합니다.
 - **401:** `ErrorKind.UNAUTHORIZED`를 씁니다(`INVALID_CREDENTIALS`, `REFRESH_TOKEN_INVALID`).
-- **한도 행:** 그달 첫 예약 때 `insertIfAbsent`로 만들고 잠급니다. 기본 한도는 `usage.default-monthly-limit-tokens`입니다([ADR 0006](../../../docs/adr/0006-quota-row-auto-create.md)). 부서 한도는 없습니다.
+- **한도 행:** 예약 트랜잭션보다 먼저 `QuotaService.openMonth`(`Propagation.NEVER`)가 잠그지 않는 조회로 확인하고, 없을 때만 `REQUIRES_NEW` 트랜잭션에서 `insert ... on duplicate key update id = id`로 만듭니다. 예약 트랜잭션은 `getForUpdate` 하나만 잡습니다. 한 트랜잭션에서 만들고 잠그면 중복 키 공유 잠금 때문에 데드락이 납니다. 기본 한도는 `usage.default-monthly-limit-tokens`입니다([ADR 0006](../../../docs/adr/0006-quota-row-auto-create.md)). 부서 한도는 없습니다.
 - **거절 감사:** 분당 제한·차단·한도 초과는 트랜잭션 1 롤백 뒤 `REQUIRES_NEW`로 `RequestRejected`를 Outbox에 기록합니다([ADR 0005](../../../docs/adr/0005-audit-rejected-requests.md)).
 - **분당 요청 제한(F-11):** Redis 고정 창, 회원 20회/분, 부서 200회/분(`usage.rate-limit.*`). Redis 장애 때는 통과시키고 경고 로그를 남깁니다.
 - **actuator:** 외부에는 `health`만 열고, `prometheus`·`metrics`는 `management.server.port`로만 냅니다.
