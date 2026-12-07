@@ -1,6 +1,6 @@
 ---
 name: branch-workflow
-description: TIKITAKA에서 작업 브랜치를 만들고 끝맺는 규칙. 작업을 시작해 브랜치를 딸 때, 워크트리나 서브에이전트의 결과물을 합칠 때, 작업을 마치고 PR을 열지 정할 때 사용합니다. 테스트 요청은 test/ 브랜치에 합치고 PR을 열지 않으며, 실기능은 dev에서 딴 브랜치로 dev에 PR을 엽니다. pstack의 Feature, Opening a PR, Shipping 단계에서도 읽습니다.
+description: relay-desk에서 작업 브랜치를 만들고 끝맺는 규칙. 작업을 시작해 브랜치를 딸 때, 워크트리나 서브에이전트의 결과물을 합칠 때, 작업을 마치고 PR을 열지 정할 때 사용합니다. 테스트 요청은 test/ 브랜치에 합치고 PR을 열지 않으며, 실기능은 dev에서 딴 브랜치로 dev에 PR을 엽니다. pstack의 Feature, Opening a PR, Shipping 단계에서도 읽습니다.
 ---
 
 # 브랜치 작업 흐름
@@ -19,16 +19,16 @@ description: TIKITAKA에서 작업 브랜치를 만들고 끝맺는 규칙. 작�
 1. 현재 브랜치에서 `test/<주제>` 브랜치를 만듭니다.
 2. 워크트리를 쓰면 이 브랜치에서 땁니다: `git worktree add <경로> -b <임시 브랜치> test/<주제>`.
 3. 작업이 끝나면 결과를 `test/<주제>`에 fast-forward로 합치고, 워크트리와 임시 브랜치를 지웁니다. 합치는 일을 사용자에게 넘기지 않습니다.
-4. 합친 상태에서 검증을 다시 돌립니다. backend는 `./gradlew test`, app은 `tsc`와 ESLint입니다.
+4. 합친 상태에서 검증을 다시 돌립니다. backend는 `./gradlew test`, web은 타입 검사와 ESLint입니다.
 5. 푸시하지 않고 PR도 열지 않습니다.
 
 ## 실기능 작업
 
-1. 연결할 Issue가 없으면 만듭니다. 모든 작업은 Issue에서 시작합니다(CLAUDE.md).
+1. 연결할 Issue가 없으면 만듭니다. 모든 작업은 Issue에서 시작합니다.
 2. 최신 `origin/dev`에서 `<type>/<이슈번호>-<주제>` 브랜치를 땁니다. type은 커밋 type과 같습니다: `feat`, `fix`, `refactor`, `docs`, `chore`.
 3. 워크트리를 쓰면 결과를 이 기능 브랜치에 합치고 워크트리를 지웁니다.
 4. 검증이 통과하면 묻지 않고 푸시한 뒤 `gh pr create --base dev`로 PR을 엽니다. 본문에 `Closes #<이슈번호>`를 넣습니다.
-5. 병합하지 않습니다. 상대방이 승인한 뒤 사람이 병합합니다.
+5. 병합하지 않습니다. 사람이 PR을 직접 리뷰하고 AI 검증 기록을 확인한 뒤 병합합니다.
 6. 아직 병합되지 않은 PR 위에 쌓아야 하면 그 PR의 브랜치에서 따고, 새 PR의 base를 그 브랜치로 둡니다.
 
 ## 하지 않는 것
