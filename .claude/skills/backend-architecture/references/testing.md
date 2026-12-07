@@ -2,244 +2,425 @@
 
 | 계층 | 도구 | 원칙 |
 |---|---|---|
-| domain | Kotest | 목을 쓰지 않습니다. 업무 규칙은 여기서 검증합니다 |
-| application | Kotest, MockK | 리포지토리, 포트, 다른 컨텍스트 공개 서비스만 목으로 바꿉니다 |
+| domain | JUnit 5, AssertJ | 목을 쓰지 않습니다. 업무 규칙은 여기서 검증합니다 |
+| application | JUnit 5, Mockito | 리포지토리, 포트, 다른 컨텍스트 공개 서비스만 목으로 바꿉니다 |
 | adapter.persistence | `@DataJpaTest`, Testcontainers MySQL | H2 대신 실제 MySQL을 씁니다(락, 네이티브 쿼리) |
-| adapter.toss, kopis | WireMock | 4xx, 5xx, 타임아웃 응답을 재현합니다 |
+| adapter.gemini, groq | WireMock | 200, 4xx, 429, 5xx, 타임아웃 응답을 재현합니다 |
 | 구조 | ArchUnit | 구조 규칙 5개. 모든 PR에서 실행합니다 |
 | 파일 | SourceRulesTest | 파일당 최상위 타입 하나, 200줄 이하 |
 
-테스트 위치는 main과 같은 패키지(`src/test/kotlin/com/tikitaka/<context>/<계층>/`)입니다.
+테스트 위치는 main과 같은 패키지(`src/test/java/com/relaydesk/<context>/<계층>/`)입니다. 테스트 이름은 `@DisplayName`에 한국어로 적습니다. import는 생략했습니다.
+
+**검증 상태:** 모든 예시는 Java 21 문법 검사를 통과했습니다. 도메인 테스트 두 개의 기대값은 실제로 실행해 맞는 것을 확인했습니다. 나머지는 `backend/`를 처음 만드는 PR에서 실행해 확인합니다. 그때 아래 두 가지도 일부러 깨뜨려 확인합니다: 다른 컨텍스트의 domain을 import하면 `ArchitectureTest`가 실패하는지, `findForUpdate`의 `@Lock`을 빼면 동시성 테스트가 실패하는지.
 
 ## 의존성
 
-```kotlin
-testImplementation("org.springframework.boot:spring-boot-starter-data-jpa-test")
-testImplementation("org.springframework.boot:spring-boot-testcontainers")
-testImplementation("org.testcontainers:testcontainers-mysql")
-testImplementation("io.kotest:kotest-runner-junit5:6.2.7")
-testImplementation("io.kotest:kotest-extensions-spring:6.2.7")
-testImplementation("io.mockk:mockk:1.14.12")
-testImplementation("com.tngtech.archunit:archunit:1.5.1") // 스택 표에 추가하려면 type:decision Issue
-```
+버전은 첫 PR에서 고정합니다. ArchUnit과 WireMock을 스택에 넣는 것은 type:decision Issue로 확정합니다.
 
+```groovy
+testImplementation 'org.springframework.boot:spring-boot-starter-test'
+testImplementation 'org.springframework.boot:spring-boot-starter-data-jpa-test'
+testImplementation 'org.springframework.boot:spring-boot-testcontainers'
+testImplementation 'org.testcontainers:testcontainers-junit-jupiter'
+testImplementation 'org.testcontainers:testcontainers-mysql'
+testImplementation 'org.wiremock:wiremock-standalone:<버전>'
+testImplementation 'com.tngtech.archunit:archunit-junit5:<버전>'
+```
 
 ## 아키텍처 테스트
 
-새 컨텍스트를 만들면 `contexts` 목록에 추가합니다. 다른 컨텍스트의 domain을 일부러 import했을 때 세 번째 테스트가 실패하는 것을 확인했습니다.
+새 컨텍스트를 만들면 `CONTEXTS` 목록에 추가합니다.
 
-`ArchitectureTest.kt`
+`ArchitectureTest.java`
 
-```kotlin
-package com.tikitaka
+```java
+package com.relaydesk;
 
-class ArchitectureTest : FunSpec({
-    val imported = ClassFileImporter()
-        .withImportOption(ImportOption.DoNotIncludeTests())
-        .importPackages("com.tikitaka")
-    val contexts = listOf("auth", "catalog", "order", "payment", "point", "settlement")
+class ArchitectureTest {
+    private static final List<String> CONTEXTS =
+            List.of("auth", "chat", "gateway", "guard", "usage", "template", "audit");
 
-    test("domain은 application, adapter, config, Spring을 모른다") {
+    private static final JavaClasses CLASSES = new ClassFileImporter()
+            .withImportOption(ImportOption.Predefined.DO_NOT_INCLUDE_TESTS)
+            .importPackages("com.relaydesk");
+
+    @Test
+    @DisplayName("domain은 application, adapter, config, Spring을 모른다")
+    void domainIsPure() {
         noClasses().that().resideInAPackage("..domain..")
-            .should().dependOnClassesThat()
-            .resideInAnyPackage("..application..", "..adapter..", "..config..", "org.springframework..")
-            .check(imported)
-    }
-
-    test("application은 adapter를 모른다") {
-        noClasses().that().resideInAPackage("..application..")
-            .should().dependOnClassesThat().resideInAPackage("..adapter..")
-            .check(imported)
-    }
-
-    test("다른 컨텍스트의 domain, adapter, config를 import하지 않는다 (application만 호출)") {
-        contexts.forEach { context ->
-            noClasses().that().resideOutsideOfPackage("com.tikitaka.$context..")
                 .should().dependOnClassesThat()
-                .resideInAnyPackage("com.tikitaka.$context.domain..", "com.tikitaka.$context.adapter..", "com.tikitaka.$context.config..")
-                .check(imported)
+                .resideInAnyPackage("..application..", "..adapter..", "..config..", "org.springframework..")
+                .check(CLASSES);
+    }
+
+    @Test
+    @DisplayName("application은 adapter를 모른다")
+    void applicationDoesNotKnowAdapters() {
+        noClasses().that().resideInAPackage("..application..")
+                .should().dependOnClassesThat().resideInAPackage("..adapter..")
+                .check(CLASSES);
+    }
+
+    @Test
+    @DisplayName("다른 컨텍스트의 domain, adapter, config를 import하지 않는다 (application만 호출)")
+    void contextsTalkThroughApplication() {
+        for (String context : CONTEXTS) {
+            String root = "com.relaydesk." + context;
+            noClasses().that().resideOutsideOfPackage(root + "..")
+                    .should().dependOnClassesThat()
+                    .resideInAnyPackage(root + ".domain..", root + ".adapter..", root + ".config..")
+                    .check(CLASSES);
         }
     }
 
-    test("application(하위 도메인 패키지 포함) 바로 아래에는 UseCase만 둔다") {
-        classes().that().resideInAPackage("com.tikitaka.*.application..")
-            .and().resideOutsideOfPackages("..dto..", "..service..", "..util..", "..port..")
-            .and().areTopLevelClasses()
-            .should().haveSimpleNameEndingWith("UseCase")
-            .allowEmptyShould(true)
-            .check(imported)
+    @Test
+    @DisplayName("application(하위 도메인 패키지 포함) 바로 아래에는 UseCase만 둔다")
+    void onlyUseCasesAtApplicationRoot() {
+        classes().that().resideInAPackage("com.relaydesk.*.application..")
+                .and().resideOutsideOfPackages("..dto..", "..service..", "..util..", "..port..")
+                .and().areTopLevelClasses()
+                .should().haveSimpleNameEndingWith("UseCase")
+                .allowEmptyShould(true)
+                .check(CLASSES);
     }
 
-    test("common은 업무 컨텍스트를 모른다") {
-        noClasses().that().resideInAPackage("com.tikitaka.common..")
-            .should().dependOnClassesThat()
-            .resideInAnyPackage(*contexts.map { "com.tikitaka.$it.." }.toTypedArray())
-            .check(imported)
+    @Test
+    @DisplayName("common은 업무 컨텍스트를 모른다")
+    void commonDoesNotKnowContexts() {
+        String[] contextPackages = CONTEXTS.stream().map(c -> "com.relaydesk." + c + "..").toArray(String[]::new);
+        noClasses().that().resideInAPackage("com.relaydesk.common..")
+                .should().dependOnClassesThat().resideInAnyPackage(contextPackages)
+                .check(CLASSES);
     }
-})
+}
 ```
 
 ## 파일 규칙 테스트
 
-한 파일에 클래스를 둘 넣었을 때 첫 번째 테스트가 실패하는 것을 확인했습니다. 줄 수 기준을 바꾸려면 `maxLines`를 고치고 SKILL.md도 함께 고칩니다.
+줄 수 기준을 바꾸려면 `MAX_LINES`를 고치고 SKILL.md도 함께 고칩니다.
 
-`SourceRulesTest.kt`
+`SourceRulesTest.java`
 
-```kotlin
-package com.tikitaka
+```java
+package com.relaydesk;
 
-class SourceRulesTest : FunSpec({
-    val maxLines = 200
-    val sources = File("src/main/kotlin").walkTopDown().filter { it.extension == "kt" }.toList()
-    val topLevelType = Regex(
-        """^(?:(?:public|internal|private|data|enum|sealed|abstract|open|annotation|value)\s+)*(?:class|interface|object)\s+(\w+)""",
-        RegexOption.MULTILINE,
-    )
+class SourceRulesTest {
+    private static final int MAX_LINES = 200;
 
-    test("파일 하나에 최상위 타입 하나, 파일 이름은 타입 이름과 같다") {
-        assertSoftly {
-            sources.forEach { file ->
-                val types = topLevelType.findAll(file.readText()).map { it.groupValues[1] }.toList()
-                withClue(file.path) {
-                    types shouldHaveAtMostSize 1
-                    types.firstOrNull()?.let { it shouldBe file.nameWithoutExtension }
-                }
-            }
+    // 들여쓰기 없이 줄 맨 앞에서 시작하는 선언만 최상위 타입으로 봅니다. 중첩 타입은 들여쓰기가 있습니다
+    private static final Pattern TOP_LEVEL_TYPE = Pattern.compile(
+            "^(?:(?:public|protected|private|abstract|final|sealed|non-sealed|static|strictfp)\\s+)*"
+                    + "(?:class|interface|enum|record|@interface)\\s+(\\w+)",
+            Pattern.MULTILINE);
+
+    private static List<Path> sources() throws IOException {
+        try (Stream<Path> paths = Files.walk(Path.of("src/main/java"))) {
+            return paths.filter(path -> path.toString().endsWith(".java")).toList();
         }
     }
 
-    test("파일은 ${maxLines}줄 이하") {
-        assertSoftly {
-            sources.forEach { file ->
-                withClue(file.path) { file.readLines().size shouldBeLessThanOrEqual maxLines }
+    @Test
+    @DisplayName("파일 하나에 최상위 타입 하나, 파일 이름은 타입 이름과 같다")
+    void oneTopLevelTypePerFile() throws IOException {
+        SoftAssertions softly = new SoftAssertions();
+        for (Path file : sources()) {
+            List<String> types = TOP_LEVEL_TYPE.matcher(Files.readString(file)).results()
+                    .map(match -> match.group(1))
+                    .toList();
+            String expected = file.getFileName().toString().replace(".java", "");
+            softly.assertThat(types).as(file.toString()).hasSizeLessThanOrEqualTo(1);
+            if (!types.isEmpty()) {
+                softly.assertThat(types.get(0)).as(file.toString()).isEqualTo(expected);
             }
         }
+        softly.assertAll();
     }
-})
+
+    @Test
+    @DisplayName("파일은 200줄 이하")
+    void filesStayShort() throws IOException {
+        SoftAssertions softly = new SoftAssertions();
+        for (Path file : sources()) {
+            softly.assertThat(Files.readAllLines(file)).as(file.toString()).hasSizeLessThanOrEqualTo(MAX_LINES);
+        }
+        softly.assertAll();
+    }
+}
 ```
 
 ## 도메인 테스트
 
-`order/domain/OrderTest.kt`
+`usage/domain/MonthlyQuotaTest.java`
 
-```kotlin
-package com.tikitaka.order.domain
+```java
+package com.relaydesk.usage.domain;
 
-class OrderTest : FunSpec({
-    fun order() = Order.place(memberId = 1, scheduleId = 1, amount = Money(10_000))
+class MonthlyQuotaTest {
+    private final MonthlyQuota quota = MonthlyQuota.open(1L, YearMonth.of(2026, 12), 10_000);
 
-    test("결제 금액이 주문 금액과 다르면 거절한다") {
-        shouldThrow<BusinessException> { order().verifyPayable(Money(9_000)) }
-            .error shouldBe OrderError.AMOUNT_MISMATCH
+    @Test
+    @DisplayName("남은 한도보다 많이 예약할 수 없다")
+    void cannotReserveMoreThanRemaining() {
+        quota.reserve(8_000);
+
+        assertThatThrownBy(() -> quota.reserve(3_000))
+                .isInstanceOfSatisfying(BusinessException.class,
+                        e -> assertThat(e.getError()).isEqualTo(QuotaError.QUOTA_EXCEEDED));
     }
 
-    test("결제 완료는 한 번만 할 수 있다") {
-        val order = order()
-        order.markPaid()
-        order.status shouldBe OrderStatus.PAID
-        shouldThrow<BusinessException> { order.markPaid() }.error shouldBe OrderError.NOT_PAYABLE
+    @Test
+    @DisplayName("정산하면 예약이 실제 사용량으로 바뀐다")
+    void settleMovesReservationToUsage() {
+        quota.reserve(3_000);
+
+        quota.settle(3_000, 1_200);
+
+        assertThat(quota.getReservedTokens()).isZero();
+        assertThat(quota.getUsedTokens()).isEqualTo(1_200);
+        assertThat(quota.remaining()).isEqualTo(8_800);
     }
-})
+
+    @Test
+    @DisplayName("예약보다 많이 해제할 수 없다")
+    void cannotReleaseMoreThanReserved() {
+        quota.reserve(1_000);
+
+        assertThatThrownBy(() -> quota.release(2_000))
+                .isInstanceOfSatisfying(BusinessException.class,
+                        e -> assertThat(e.getError()).isEqualTo(QuotaError.RESERVATION_MISMATCH));
+    }
+}
+```
+
+민감정보 규칙은 맞게 잡는 예와 잘못 잡으면 안 되는 예를 함께 둡니다.
+
+`guard/domain/PiiMaskerTest.java`
+
+```java
+package com.relaydesk.guard.domain;
+
+class PiiMaskerTest {
+    private final PiiMasker masker = new PiiMasker();
+
+    @Test
+    @DisplayName("주민번호와 카드번호를 종류 표시로 바꾼다")
+    void masksRrnAndCard() {
+        MaskedText result = masker.mask("주민번호 900101-1234567, 카드 1234-5678-9012-3456로 결제");
+
+        assertThat(result.text()).isEqualTo("주민번호 [주민번호], 카드 [카드번호]로 결제");
+        assertThat(result.detected()).isEqualTo(Map.of(PiiType.RRN, 1, PiiType.CARD, 1));
+    }
+
+    @Test
+    @DisplayName("전화번호를 계좌번호로 잘못 보지 않는다")
+    void phoneIsNotAccount() {
+        MaskedText result = masker.mask("연락처 010-1234-5678, 계좌 3333-01-1234567");
+
+        assertThat(result.text()).isEqualTo("연락처 [전화번호], 계좌 [계좌번호]");
+    }
+
+    @Test
+    @DisplayName("날짜와 평범한 숫자는 건드리지 않는다")
+    void leavesDatesAlone() {
+        MaskedText result = masker.mask("2026-12-07 회의, 참석 12명");
+
+        assertThat(result.text()).isEqualTo("2026-12-07 회의, 참석 12명");
+        assertThat(result.totalCount()).isZero();
+    }
+}
 ```
 
 ## 유스케이스 테스트
 
-`TransactionTemplate`은 콜백을 바로 실행하도록 목으로 바꿉니다.
+`TransactionTemplate`은 콜백을 바로 실행하도록 목으로 바꿉니다. 외부 호출이 실패했을 때 예약을 돌려놓는지가 가장 중요한 확인입니다.
 
-`payment/application/ConfirmPaymentUseCaseTest.kt`
+`chat/application/SendMessageUseCaseTest.java`
 
-```kotlin
-package com.tikitaka.payment.application
+```java
+package com.relaydesk.chat.application;
 
-class ConfirmPaymentUseCaseTest : FunSpec({
-    val command = ConfirmPaymentCommand(paymentKey = "pk", orderNo = "order-1", amount = 10_000)
+class SendMessageUseCaseTest {
+    private final MessageRecorder recorder = mock(MessageRecorder.class);
+    private final MaskingService masking = mock(MaskingService.class);
+    private final QuotaService quota = mock(QuotaService.class);
+    private final CompletionService completions = mock(CompletionService.class);
+    private final TransactionTemplate tx = mock(TransactionTemplate.class);
+    private final SendMessageUseCase useCase = new SendMessageUseCase(recorder, masking, quota, completions, tx);
 
-    class Fixture(result: ConfirmResult) {
-        val saved = slot<Payment>()
-        val payments = mockk<PaymentRepository> {
-            every { save(capture(saved)) } answers { saved.captured }
-            every { findByPaymentKey("pk") } answers { saved.captured }
-        }
-        val orderPayments = mockk<OrderPaymentService> {
-            every { getPayable("order-1", Money(10_000)) } returns PayableOrder("order-1", 7, Money(10_000))
-            every { markPaid("order-1") } just runs
-        }
-        val gateway = mockk<PaymentGateway> { every { confirm(any(), any(), any()) } returns result }
-        val outbox = mockk<OutboxAppender>(relaxed = true)
-        val tx = mockk<TransactionTemplate> {
-            every { execute(any<TransactionCallback<Any?>>()) } answers {
-                firstArg<TransactionCallback<Any?>>().doInTransaction(mockk(relaxed = true))
-            }
-        }
-        val useCase = ConfirmPaymentUseCase(payments, orderPayments, gateway, outbox, tx)
+    private final SendMessageCommand command = new SendMessageCommand(7L, 3L, 11L, 1L, "안녕");
+    private final Reservation reservation = new Reservation(7L, YearMonth.of(2026, 12), 2_050);
+
+    @BeforeEach
+    void setUp() {
+        // TransactionTemplate은 콜백을 바로 실행하도록 바꿉니다
+        when(tx.execute(any())).thenAnswer(invocation ->
+                invocation.<TransactionCallback<?>>getArgument(0).doInTransaction(mock(TransactionStatus.class)));
+        doAnswer(invocation -> {
+            invocation.<Consumer<TransactionStatus>>getArgument(0).accept(mock(TransactionStatus.class));
+            return null;
+        }).when(tx).executeWithoutResult(any());
+        when(masking.mask("안녕")).thenReturn(new MaskResult("안녕", 0));
+        when(quota.reserve(7L, 2)).thenReturn(reservation);
     }
 
-    test("승인되면 주문을 결제 완료로 바꾸고 이벤트를 남긴다") {
-        val f = Fixture(ConfirmResult.Approved(Instant.parse("2026-12-14T00:00:00Z")))
-        f.useCase.execute(command) shouldBe PaymentStatus.APPROVED
-        verify { f.orderPayments.markPaid("order-1") }
-        verify { f.outbox.append(match { it.shouldBeInstanceOf<PaymentApproved>().memberId == 7L }) }
+    @Test
+    @DisplayName("응답을 받으면 실제 토큰으로 정산하고 답변을 기록한다")
+    void settlesWithActualTokens() {
+        CompletionOutcome outcome = new CompletionOutcome(1L, "반가워요", 5, 7, 10, false);
+        Message answer = mock(Message.class);
+        when(answer.getId()).thenReturn(99L);
+        when(completions.complete(eq(1L), anyList())).thenReturn(outcome);
+        when(recorder.recordAnswer(command, outcome, 0)).thenReturn(answer);
+
+        SendMessageResult result = useCase.execute(command);
+
+        assertThat(result.messageId()).isEqualTo(99L);
+        verify(quota).settle(reservation, 12L);
+        verify(quota, never()).release(any());
     }
 
-    test("결과를 모르면 UNKNOWN으로 남기고 주문은 건드리지 않는다") {
-        val f = Fixture(ConfirmResult.Unknown)
-        f.useCase.execute(command) shouldBe PaymentStatus.UNKNOWN
-        verify(exactly = 0) { f.orderPayments.markPaid(any()) }
+    @Test
+    @DisplayName("모든 모델이 실패하면 예약을 돌려놓고 실패를 기록한다")
+    void releasesReservationWhenAllProvidersFail() {
+        when(completions.complete(eq(1L), anyList()))
+                .thenThrow(new BusinessException(GatewayError.ALL_PROVIDERS_UNAVAILABLE));
+
+        assertThatThrownBy(() -> useCase.execute(command)).isInstanceOf(BusinessException.class);
+
+        verify(quota).release(reservation);
+        verify(recorder).recordFailure(command, "ALL_PROVIDERS_UNAVAILABLE");
+        verify(quota, never()).settle(any(), anyLong());
     }
-})
+}
 ```
 
-## Persistence 테스트
+## 동시성 테스트
 
-마이그레이션 도구를 정하기 전까지는 `ddl-auto=create-drop`을 씁니다. 정하면 이 속성을 지우고 마이그레이션으로 스키마를 만듭니다.
+한도 정합성은 실제 MySQL에서 스레드를 동시에 돌려 확인합니다. `@DataJpaTest`는 테스트마다 트랜잭션을 걸기 때문에 `NOT_SUPPORTED`로 끄고, 스레드마다 따로 커밋합니다. 마이그레이션 도구를 정하기 전까지는 `ddl-auto=create-drop`을 씁니다.
 
-`order/adapter/persistence/OrderPersistenceAdapterTest.kt`
+`usage/adapter/persistence/MonthlyQuotaConcurrencyTest.java`
 
-```kotlin
-package com.tikitaka.order.adapter.persistence
+```java
+package com.relaydesk.usage.adapter.persistence;
 
-@DataJpaTest(properties = ["spring.jpa.hibernate.ddl-auto=create-drop"])
+@DataJpaTest(properties = "spring.jpa.hibernate.ddl-auto=create-drop")
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
-@Import(OrderPersistenceAdapter::class)
-class OrderPersistenceAdapterTest : FunSpec() {
-    @Autowired lateinit var orders: OrderRepository
+@Transactional(propagation = Propagation.NOT_SUPPORTED) // 테스트 트랜잭션을 끄고 스레드마다 따로 커밋
+@Import(MonthlyQuotaPersistenceAdapter.class)
+@Testcontainers
+class MonthlyQuotaConcurrencyTest {
+    @Container
+    @ServiceConnection
+    static MySQLContainer mysql = new MySQLContainer("mysql:8.4");
 
-    override val extensions: List<Extension> = listOf(SpringExtension())
+    @Autowired
+    MonthlyQuotaRepository quotas;
 
-    init {
-        test("저장한 주문을 주문번호로 다시 읽는다") {
-            val saved = orders.save(Order.place(memberId = 1, scheduleId = 2, amount = Money(15_000)))
-            val found = orders.findByOrderNo(saved.orderNo)!!
-            found.amount shouldBe Money(15_000)
-            found.memberId shouldBe 1
-        }
+    @Autowired
+    PlatformTransactionManager transactionManager;
+
+    @Test
+    @DisplayName("한도 10,000에 2,000씩 동시에 10건을 예약하면 정확히 5건만 성공한다")
+    void concurrentReservationsNeverExceedLimit() throws InterruptedException {
+        YearMonth month = YearMonth.of(2026, 12);
+        TransactionTemplate tx = new TransactionTemplate(transactionManager);
+        tx.executeWithoutResult(status -> quotas.save(MonthlyQuota.open(1L, month, 10_000)));
+
+        AtomicInteger succeeded = new AtomicInteger();
+        CountDownLatch start = new CountDownLatch(1);
+        try (ExecutorService pool = Executors.newFixedThreadPool(10)) {
+            for (int i = 0; i < 10; i++) {
+                pool.submit(() -> {
+                    start.await();
+                    try {
+                        tx.executeWithoutResult(status -> quotas.getForUpdate(1L, month).reserve(2_000));
+                        succeeded.incrementAndGet();
+                    } catch (BusinessException expected) {
+                        // 한도 초과는 예상한 실패
+                    }
+                    return null;
+                });
+            }
+            start.countDown();
+        } // close()가 모든 작업이 끝날 때까지 기다림
+
+        assertThat(succeeded).hasValue(5);
+        MonthlyQuota after = tx.execute(status -> quotas.getForUpdate(1L, month));
+        assertThat(after.getReservedTokens()).isEqualTo(10_000);
+    }
+}
+```
+
+## 외부 API 어댑터 테스트
+
+WireMock으로 제공사 응답을 재현해서, 어떤 응답이 대체 모델 전환으로 이어지는지 확인합니다.
+
+`gateway/adapter/gemini/GeminiLlmClientTest.java`
+
+```java
+package com.relaydesk.gateway.adapter.gemini;
+
+@WireMockTest
+class GeminiLlmClientTest {
+    private static final CompletionRequest REQUEST =
+            new CompletionRequest("gemini-test", List.of(new ChatTurn("user", "안녕")));
+
+    private GeminiLlmClient client(WireMockRuntimeInfo wireMock) {
+        return new GeminiLlmClient(RestClient.builder(), "test-key", wireMock.getHttpBaseUrl());
     }
 
-    companion object {
-        @JvmField
-        @ServiceConnection
-        val mysql = MySQLContainer("mysql:8.4")
+    @Test
+    @DisplayName("성공 응답을 본문과 토큰 수로 번역한다")
+    void translatesSuccess(WireMockRuntimeInfo wireMock) {
+        stubFor(post(urlPathMatching("/models/.*")).willReturn(okJson("""
+                {"candidates":[{"content":{"parts":[{"text":"반가워요"}]}}],
+                 "usageMetadata":{"promptTokenCount":5,"candidatesTokenCount":7}}
+                """)));
+
+        assertThat(client(wireMock).complete(REQUEST)).isEqualTo(new CompletionResult.Completed("반가워요", 5, 7));
+    }
+
+    @Test
+    @DisplayName("429는 사용 불가로 바꿔 대체 모델로 넘어갈 수 있게 한다")
+    void rateLimitIsUnavailable(WireMockRuntimeInfo wireMock) {
+        stubFor(post(urlPathMatching("/models/.*")).willReturn(aResponse().withStatus(429)));
+
+        assertThat(client(wireMock).complete(REQUEST)).isInstanceOf(CompletionResult.Unavailable.class);
+    }
+
+    @Test
+    @DisplayName("400은 거절로 바꿔 대체 모델로 넘어가지 않게 한다")
+    void badRequestIsRejected(WireMockRuntimeInfo wireMock) {
+        stubFor(post(urlPathMatching("/models/.*")).willReturn(aResponse().withStatus(400)));
+
+        assertThat(client(wireMock).complete(REQUEST)).isInstanceOf(CompletionResult.Rejected.class);
     }
 }
 ```
 
 ## 인증이 필요한 통합 테스트
 
-`@SpringBootTest` + `@AutoConfigureMockMvc`로 띄우고, MySQL과 함께 Redis 컨테이너를 붙입니다. 시크릿은 테스트 속성으로 넣습니다. 인증 흐름 전체(가입 → 로그인 → 재발급 → 로그아웃)는 auth 컨텍스트의 `adapter/web` 테스트에서 한 번 검증합니다.
+`@SpringBootTest` + `@AutoConfigureMockMvc`로 띄우고, MySQL과 함께 Redis 컨테이너를 붙입니다. 시크릿은 테스트 속성으로 넣고, 실제 LLM 대신 `llm.fake.enabled=true`를 켭니다. 인증 흐름 전체(가입 → 로그인 → 재발급 → 로그아웃)는 auth 컨텍스트의 `adapter/web` 테스트에서 한 번 검증합니다. 재발급 테스트는 로그인 응답의 `Set-Cookie`에서 리프레시 토큰 쿠키를 꺼내 다시 보내고, 쿠키에 `HttpOnly`와 `SameSite=Strict`가 붙었는지도 확인합니다.
 
-```kotlin
-@SpringBootTest(properties = ["spring.jpa.hibernate.ddl-auto=create-drop", "auth.jwt-secret=test-secret-test-secret-test-secret-0123"])
+```java
+@SpringBootTest(properties = {
+        "spring.jpa.hibernate.ddl-auto=create-drop",
+        "auth.jwt-secret=test-secret-test-secret-test-secret-0123",
+        "llm.fake.enabled=true",
+        "llm.fake.delay-ms=0"})
 @AutoConfigureMockMvc
-class XxxFlowTest : FunSpec() {
-    // ...
-    companion object {
-        @JvmField @ServiceConnection
-        val mysql = MySQLContainer("mysql:8.4")
+@Testcontainers
+class XxxFlowTest {
+    @Container
+    @ServiceConnection
+    static MySQLContainer mysql = new MySQLContainer("mysql:8.4");
 
-        @JvmField @ServiceConnection(name = "redis")
-        val redis: GenericContainer<*> = GenericContainer("redis:7.4").withExposedPorts(6379)
-    }
+    @Container
+    @ServiceConnection(name = "redis")
+    static GenericContainer<?> redis = new GenericContainer<>("redis:7.4").withExposedPorts(6379);
+
+    // ...
 }
 ```
 
-로그인이 필요한 API는 `/api/v1/auth/login`으로 받은 토큰을 `Authorization: Bearer <accessToken>` 헤더에 넣어 부릅니다.
+로그인이 필요한 API는 `/api/v1/auth/login`으로 받은 액세스 토큰을 `Authorization: Bearer <accessToken>` 헤더에 넣어 부릅니다.
