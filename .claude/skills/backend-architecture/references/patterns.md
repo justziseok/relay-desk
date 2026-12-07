@@ -1410,12 +1410,13 @@ public class OutboxRelay {
     private static final int BATCH_SIZE = 100;
 
     private final OutboxMessageRepository repository;
-    private final Map<String, OutboxHandler> handlers;
+    private final Map<String, List<OutboxHandler>> handlers;
     private final TransactionTemplate tx;
 
     public OutboxRelay(OutboxMessageRepository repository, List<OutboxHandler> handlers, TransactionTemplate tx) {
         this.repository = repository;
-        this.handlers = handlers.stream().collect(Collectors.toMap(OutboxHandler::eventType, Function.identity()));
+        // 한 이벤트를 여러 컨텍스트가 받을 수 있습니다(예: CompletionRecorded → audit, usage)
+        this.handlers = handlers.stream().collect(Collectors.groupingBy(OutboxHandler::eventType));
         this.tx = tx;
     }
 
@@ -1429,17 +1430,20 @@ public class OutboxRelay {
         }
     }
 
+    /** 한 메시지의 모든 핸들러와 완료 표시가 한 트랜잭션입니다. 하나가 실패하면 전부 롤백되고 다음 실행에서 모두 다시 받습니다. */
     private boolean processNext() {
         Optional<OutboxMessage> next = repository.lockNextUnprocessed();
         if (next.isEmpty()) {
             return false;
         }
         OutboxMessage message = next.get();
-        OutboxHandler handler = handlers.get(message.getEventType());
-        if (handler == null) {
+        List<OutboxHandler> targets = handlers.getOrDefault(message.getEventType(), List.of());
+        if (targets.isEmpty()) {
             throw new IllegalStateException("Outbox 핸들러 없음: " + message.getEventType());
         }
-        handler.handle(message.getPayload());
+        for (OutboxHandler handler : targets) {
+            handler.handle(message.getPayload());
+        }
         message.markProcessed();
         return true;
     }
