@@ -1,6 +1,6 @@
 # audit API
 
-감사 컨텍스트입니다. 감사 로그 조회(F-22)와 관리 대시보드(F-23)를 다룹니다. 쓰기 API는 없습니다. 감사 로그는 메시지 전송이 남긴 `CompletionRecorded`, `CompletionFailed` Outbox 메시지를 audit 핸들러가 읽어 만듭니다. 공통 규칙은 [README.md](README.md)에 있습니다.
+감사 컨텍스트입니다. 감사 로그 조회(F-22)와 관리 대시보드(F-23)를 다룹니다. 쓰기 API는 없습니다. 감사 로그는 메시지 전송이 남긴 `CompletionRecorded`, `CompletionFailed`, `RequestRejected` Outbox 메시지를 audit 핸들러가 읽어 만듭니다. 분당 제한, 차단 정책, 월 한도로 거절된 요청도 남습니다([ADR 0005](../adr/0005-audit-rejected-requests.md)). 공통 규칙은 [README.md](README.md)에 있습니다.
 
 | 메서드 | 경로 | 기능 | 화면 | 권한 |
 | --- | --- | --- | --- | --- |
@@ -10,7 +10,7 @@
 
 테이블: `audit_log`(조회), `usage_record`(대시보드 비용), `outbox_message`(소비).
 
-감사 로그에는 원문을 남기지 않습니다. `masked_prompt`는 마스킹을 거친 뒤 모델에 보낸 본문입니다.
+감사 로그에는 원문을 남기지 않습니다. `masked_prompt`는 마스킹을 거친 뒤 모델에 보낸 본문이고, 거절된 요청은 본문 없이(`null`) 탐지 종류별 건수만 남깁니다.
 
 ---
 
@@ -24,6 +24,7 @@
 | `departmentId` | number | 부서 필터 |
 | `modelId` | number | 요청한 모델 필터 |
 | `masked` | boolean | `true`면 `maskedCount > 0`, `false`면 0 |
+| `outcome` | `COMPLETED` \| `FAILED` \| `BLOCKED` \| `QUOTA_EXCEEDED` \| `RATE_LIMITED` | 결과 필터. 값이 다섯 개뿐이라 인덱스 없이 거름 |
 | `from`, `to` | ISO-8601 UTC | `from` 이상, `to` 미만. 없으면 최근 30일 |
 | `cursor`, `size` | | 공통 규칙 |
 
@@ -54,8 +55,8 @@
 | 필드 | 뜻 |
 | --- | --- |
 | `requestedModelId` | 사용자가 고른 모델 |
-| `modelId` | 실제로 답한 모델. `FAILED`면 `null` |
-| `outcome` | `COMPLETED`(응답 받음), `FAILED`(모든 모델 실패나 제공사 거절). 거절된 요청은 Q5 |
+| `modelId` | 실제로 답한 모델. 모델 응답이 없으면(`FAILED`와 거절) `null` |
+| `outcome` | `COMPLETED`(응답 받음), `FAILED`(모든 모델 실패나 제공사 거절), `BLOCKED`(차단 정책), `QUOTA_EXCEEDED`(월 한도), `RATE_LIMITED`(분당 제한) |
 | `failureCode` | 목록에는 없고 상세에만 있음 |
 
 회원 이름은 넣지 않습니다. S-11은 회원 목록 API로 이름을 붙입니다.
@@ -75,6 +76,7 @@
   "outcome": "COMPLETED",
   "failureCode": null,
   "maskedCount": 1,
+  "detected": { "PHONE": 1 },
   "fallbackUsed": true,
   "inputTokens": 512,
   "outputTokens": 230,
@@ -85,6 +87,29 @@
 ```
 
 `recordedAt - occurredAt`이 Outbox 반영 지연입니다(E5 지표).
+
+거절된 요청의 상세는 이런 모양입니다. 분당 제한은 마스킹 전에 거절하므로 `maskedCount`가 0이고 `detected`가 비어 있습니다.
+
+```json
+{
+  "id": 55013,
+  "memberId": 42,
+  "departmentId": 1,
+  "conversationId": 310,
+  "requestedModelId": 1,
+  "modelId": null,
+  "outcome": "BLOCKED",
+  "failureCode": null,
+  "maskedCount": 1,
+  "detected": { "RRN": 1 },
+  "fallbackUsed": false,
+  "inputTokens": 0,
+  "outputTokens": 0,
+  "maskedPrompt": null,
+  "occurredAt": "2026-12-07T03:25:00Z",
+  "recordedAt": "2026-12-07T03:25:01Z"
+}
+```
 
 | code | HTTP | 언제 |
 | --- | --- | --- |
@@ -103,14 +128,15 @@ S-07 관리 대시보드입니다. 부서 관리자는 자기 부서 값만 받�
 {
   "from": "2026-12-01T00:00:00Z",
   "to": "2026-12-07T04:00:00Z",
-  "requestCount": 1240,
+  "requestCount": 1300,
   "failedCount": 12,
   "errorRate": 0.0097,
+  "rejected": { "blocked": 25, "quotaExceeded": 20, "rateLimited": 15 },
   "maskedRequestCount": 85,
   "fallbackCount": 40,
   "costMicros": 1520000,
   "byDepartment": [
-    { "departmentId": 1, "requestCount": 700, "costMicros": 910000 }
+    { "departmentId": 1, "requestCount": 700, "usedTokens": 412000, "costMicros": 910000 }
   ],
   "byModel": [
     { "modelId": 2, "requestCount": 520, "failedCount": 3, "fallbackCount": 40, "costMicros": 410000 }
@@ -121,7 +147,10 @@ S-07 관리 대시보드입니다. 부서 관리자는 자기 부서 값만 받�
 | 값 | 어디서 |
 | --- | --- |
 | `requestCount`, `failedCount`, `maskedRequestCount`, `fallbackCount`, `byModel`의 건수 | `audit_log`를 `(occurred_at, id)` 또는 `(department_id, occurred_at, id)` 인덱스 범위로 집계 |
-| `errorRate` | `failedCount / requestCount`, 요청이 0건이면 0 |
+| `requestCount` | 거절을 포함한 감사 로그 전체 건수 |
+| `rejected` | `outcome`별 거절 건수 |
+| `errorRate` | `failedCount / (COMPLETED + FAILED)`. 모델까지 간 요청 중 실패 비율이고, 거절은 넣지 않음. 0건이면 0 |
+| `byDepartment.usedTokens` | 부서 회원의 사용량 합계(`usage_record` 입력+출력 토큰). 부서 상한은 없고 보여 주기만 함 |
 | `costMicros`, `byDepartment`·`byModel`의 비용 | `usage_record`를 `(occurred_at)` 또는 `(department_id, occurred_at)` 범위로 합계 |
 | `byModel`의 기준 | 실패 건은 `requested_model_id`, 성공 건은 실제로 답한 `model_id` |
 

@@ -106,12 +106,14 @@ S-02 왼쪽 목록입니다. 키셋, `id` 내림차순(최근에 만든 대화 �
 
 | 단계 | 하는 일 | 실패하면 |
 | --- | --- | --- |
-| 0. 분당 제한(F-11) | Redis 카운터로 회원·부서별 분당 요청 수 확인 | `429 RATE_LIMITED`, `Retry-After` 헤더. 스트림 열기 전 |
-| 1. 트랜잭션 1 | 대화 주인 확인 → 허용 모델 확인(F-21) → 마스킹·차단(F-12, F-13) → 한도 예약(F-16, `monthly_quota` 행 잠금) → 마스킹된 사용자 메시지 저장 | 아래 표의 JSON 에러. 스트림 열기 전 |
+| 0. 분당 제한(F-11) | Redis 카운터로 회원 20회/분, 부서 200회/분 확인. Redis 장애면 통과시키고 경고 로그 | `429 RATE_LIMITED`, `Retry-After` 헤더. 스트림 열기 전 |
+| 1. 트랜잭션 1 | 대화 주인 확인 → 허용 모델 확인(F-21) → 마스킹·차단(F-12, F-13) → 한도 예약(F-16, 그달 행이 없으면 기본 한도로 만든 뒤 `monthly_quota` 행 잠금) → 마스킹된 사용자 메시지 저장 | 아래 표의 JSON 에러. 스트림 열기 전 |
 | 2. 트랜잭션 밖 | 모델 호출(F-08). 기본 모델이 사용 불가면 대체 모델로(F-09) | `event: error`. 예약을 해제하고 `CompletionFailed`를 Outbox에 기록 |
 | 3. 트랜잭션 2 | 응답 메시지 저장 → 실제 토큰으로 정산 → `CompletionRecorded`를 Outbox에 기록(F-15는 이 이벤트로 `usage_record`를 만듦) | `event: error` |
 
 단계 0과 1의 실패는 일반 JSON 에러(`{code, message}`)와 HTTP 상태로 답합니다. 단계 1이 끝나면 `200 OK`로 스트림을 열고, 그 뒤 실패는 `error` 이벤트로 보냅니다.
+
+`RATE_LIMITED`, `BLOCKED_BY_POLICY`, `QUOTA_EXCEEDED`로 거절하면 트랜잭션 1이 롤백된 뒤 별도의 짧은 트랜잭션에서 `RequestRejected` 이벤트를 Outbox에 기록합니다. 감사 로그에 `outcome`이 `RATE_LIMITED`, `BLOCKED`, `QUOTA_EXCEEDED`인 행이 남습니다. 이벤트에는 원문과 마스킹된 본문을 넣지 않고 탐지 종류별 건수만 넣습니다([ADR 0005](../adr/0005-audit-rejected-requests.md)). 다른 거절(`CONVERSATION_NOT_FOUND`, `MODEL_NOT_ALLOWED` 등)은 감사 로그에 남기지 않습니다.
 
 | code | HTTP | 언제 |
 | --- | --- | --- |
@@ -120,7 +122,6 @@ S-02 왼쪽 목록입니다. 키셋, `id` 내림차순(최근에 만든 대화 �
 | `MODEL_NOT_FOUND` | 404 | 없는 모델이거나 꺼진 모델 |
 | `MODEL_NOT_ALLOWED` | 403 | 내 부서에 허용되지 않은 모델 |
 | `BLOCKED_BY_POLICY` | 400 | 차단 정책인 민감정보가 있음. 모델에 보내지 않고 저장하지 않음 |
-| `QUOTA_NOT_FOUND` | 404 | 이번 달 한도 행이 없음(Q3) |
 | `QUOTA_EXCEEDED` | 429 | 예상 토큰(마스킹된 본문 글자 수 + 2,048)이 남은 한도보다 큼 |
 
 ### SSE 이벤트
@@ -139,7 +140,7 @@ data: {"messageId":9002,"modelId":2,"fallbackUsed":true,"maskedCount":1,"inputTo
 | 이벤트 | 언제 | 필드 |
 | --- | --- | --- |
 | `accepted` | 트랜잭션 1 직후 한 번 | `userMessageId`, `content`(마스킹된 본문), `maskedCount`, `detected`(PiiType별 건수, F-14), `reservedTokens` |
-| `delta` | 응답 조각마다. MVP는 다 받은 뒤 한 번(Q7) | `text` |
+| `delta` | MVP는 제공사 응답을 다 받은 뒤 한 번. 토큰 단위 스트리밍은 확장 단계이고, 그때 대체 전환은 첫 토큰을 보내기 전까지만 함 | `text` |
 | `done` | 트랜잭션 2 직후 한 번, 그 뒤 스트림 닫음 | `messageId`, `modelId`(실제로 답한 모델), `fallbackUsed`, `maskedCount`, `inputTokens`, `outputTokens`, `costMicros`, `remainingTokens`(S-02 남은 한도) |
 | `error` | 단계 2, 3 실패 시 한 번, 그 뒤 스트림 닫음 | `code`, `message`. 공통 에러와 같은 모양 |
 

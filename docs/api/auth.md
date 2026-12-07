@@ -14,6 +14,7 @@
 | POST | `/api/v1/admin/departments` | F-03 | S-08 | ADMIN |
 | GET | `/api/v1/admin/members` | F-02, F-03 | S-08 | DEPT_ADMIN(자기 부서) |
 | POST | `/api/v1/admin/members/{memberId}/approve` | F-03 | S-08 | DEPT_ADMIN(자기 부서) |
+| POST | `/api/v1/admin/members/{memberId}/reject` | F-03 | S-08 | DEPT_ADMIN(자기 부서) |
 | PATCH | `/api/v1/admin/members/{memberId}/role` | F-02 | S-08 | ADMIN |
 | PATCH | `/api/v1/admin/members/{memberId}/department` | F-03 | S-08 | ADMIN |
 
@@ -36,7 +37,7 @@
 
 ## POST /api/v1/auth/signup
 
-가입하면 `PENDING` 상태로 만들어지고, 부서 관리자나 ADMIN이 승인해야 로그인할 수 있습니다. 역할은 항상 `MEMBER`로 시작합니다.
+가입하면 `PENDING` 상태로 만들어지고, 부서 관리자나 ADMIN이 승인해야 로그인할 수 있습니다. 역할은 항상 `MEMBER`로 시작합니다. 거절된 회원의 행은 남으므로 같은 이메일로 다시 가입하면 `EMAIL_TAKEN`입니다. 거절 취소와 회원 삭제는 확장 단계(비활성화와 함께)입니다.
 
 요청:
 
@@ -82,6 +83,7 @@
 | --- | --- | --- |
 | `INVALID_CREDENTIALS` | 401 | 이메일이 없거나 비밀번호가 틀림. 둘을 구분하지 않음 |
 | `MEMBER_NOT_APPROVED` | 403 | 아직 `PENDING` |
+| `MEMBER_REJECTED` | 403 | 가입이 거절됨 |
 
 ## POST /api/v1/auth/refresh
 
@@ -145,7 +147,7 @@ S-08의 회원 목록과 가입 승인 대기 목록입니다. 키셋, `id` 내�
 
 | 쿼리 | 타입 | 설명 |
 | --- | --- | --- |
-| `status` | `PENDING` \| `ACTIVE` | 없으면 전체 |
+| `status` | `PENDING` \| `ACTIVE` \| `REJECTED` | 없으면 전체 |
 | `departmentId` | number | ADMIN만 다른 부서를 고를 수 있음. 부서 관리자는 생략하면 자기 부서로, 다른 부서면 `403 DEPARTMENT_ACCESS_DENIED` |
 | `cursor`, `size` | | 공통 규칙 |
 
@@ -160,7 +162,8 @@ S-08의 회원 목록과 가입 승인 대기 목록입니다. 키셋, `id` 내�
       "status": "PENDING",
       "departmentId": 1,
       "createdAt": "2026-12-07T03:10:00Z",
-      "approvedAt": null
+      "approvedAt": null,
+      "rejectedAt": null
     }
   ],
   "nextCursor": null
@@ -176,13 +179,22 @@ S-08의 회원 목록과 가입 승인 대기 목록입니다. 키셋, `id` 내�
 | code | HTTP | 언제 |
 | --- | --- | --- |
 | `MEMBER_NOT_FOUND` | 404 | 없는 회원, 또는 부서 관리자가 다른 부서 회원을 고름 |
-| `MEMBER_NOT_PENDING` | 409 | 이미 승인됨 |
+| `MEMBER_NOT_PENDING` | 409 | 이미 승인됐거나 거절됨 |
 
-승인 때 이번 달 한도 행을 만드는지는 열린 질문 Q3입니다.
+승인 때 한도 행은 만들지 않습니다. 그달 첫 메시지 전송의 예약 때 기본 한도로 만들어집니다([ADR 0006](../adr/0006-quota-row-auto-create.md)).
+
+## POST /api/v1/admin/members/{memberId}/reject
+
+`PENDING`을 `REJECTED`로 바꾸고 `rejected_at`을 채웁니다. 본문 없음. 응답 `200 OK`는 회원 목록의 항목 하나와 같은 모양입니다. 거절된 회원은 로그인하면 `403 MEMBER_REJECTED`를 받습니다.
+
+| code | HTTP | 언제 |
+| --- | --- | --- |
+| `MEMBER_NOT_FOUND` | 404 | 없는 회원, 또는 부서 관리자가 다른 부서 회원을 고름 |
+| `MEMBER_NOT_PENDING` | 409 | 이미 승인됐거나 거절됨 |
 
 ## PATCH /api/v1/admin/members/{memberId}/role
 
-요청 `{ "role": "DEPT_ADMIN" }`. 응답 `200 OK`는 회원 항목입니다. 바뀐 역할은 그 회원이 다음에 토큰을 재발급받을 때(최대 30분 뒤) 반영됩니다.
+역할 변경은 ADMIN만 합니다(결정 Q9). 요청 `{ "role": "DEPT_ADMIN" }`. 응답 `200 OK`는 회원 항목입니다. 바뀐 역할은 그 회원이 다음에 토큰을 재발급받을 때(최대 30분 뒤) 반영됩니다.
 
 | code | HTTP | 언제 |
 | --- | --- | --- |

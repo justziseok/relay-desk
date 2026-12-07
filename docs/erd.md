@@ -43,9 +43,10 @@ erDiagram
         varchar name
         bigint department_id FK
         varchar role "MEMBER, DEPT_ADMIN, ADMIN"
-        varchar status "PENDING, ACTIVE"
+        varchar status "PENDING, ACTIVE, REJECTED"
         datetime created_at
         datetime approved_at "nullable"
+        datetime rejected_at "nullable"
     }
     conversation {
         bigint id PK
@@ -131,13 +132,14 @@ erDiagram
         bigint conversation_id
         bigint requested_model_id
         bigint model_id "nullable"
-        varchar outcome "COMPLETED, FAILED"
+        varchar outcome "COMPLETED, FAILED, BLOCKED, QUOTA_EXCEEDED, RATE_LIMITED"
         varchar failure_code "nullable"
         int masked_count
+        json detected
         boolean fallback_used
         int input_tokens
         int output_tokens
-        text masked_prompt
+        text masked_prompt "nullable"
         datetime occurred_at
         datetime recorded_at
         bigint source_outbox_id UK
@@ -190,9 +192,10 @@ erDiagram
 | `name` | VARCHAR(50) | NOT NULL |
 | `department_id` | BIGINT | NOT NULL, FK → `department.id` |
 | `role` | VARCHAR(20) | NOT NULL, `MEMBER`·`DEPT_ADMIN`·`ADMIN` |
-| `status` | VARCHAR(20) | NOT NULL, `PENDING`·`ACTIVE` |
+| `status` | VARCHAR(20) | NOT NULL, `PENDING`·`ACTIVE`·`REJECTED`. 비활성화는 확장 단계 |
 | `created_at` | DATETIME(6) | NOT NULL |
 | `approved_at` | DATETIME(6) | NULL |
+| `rejected_at` | DATETIME(6) | NULL. 가입 거절 시각 |
 
 | 인덱스 | 컬럼 | 이유 |
 | --- | --- | --- |
@@ -282,13 +285,13 @@ erDiagram
 
 ### monthly_quota
 
-회원 한 명의 한 달 토큰 한도입니다. 예약·정산·해제·한도 조정은 모두 이 행을 `SELECT ... FOR UPDATE`로 잠근 뒤 바꿉니다([ADR 0002](adr/0002-quota-pessimistic-lock.md)).
+회원 한 명의 한 달 토큰 한도입니다. 행은 그달 첫 예약 때 `INSERT IGNORE`로 기본 한도(`usage.default-monthly-limit-tokens=200000`)를 넣어 만들고([ADR 0006](adr/0006-quota-row-auto-create.md)), 예약·정산·해제·한도 조정은 모두 이 행을 `SELECT ... FOR UPDATE`로 잠근 뒤 바꿉니다([ADR 0002](adr/0002-quota-pessimistic-lock.md)). 한도는 회원별로만 있고 부서 한도 테이블은 없습니다. 부서 상한은 확장 단계입니다.
 
 | 컬럼 | 타입 | 제약 |
 | --- | --- | --- |
 | `id` | BIGINT | PK |
 | `member_id` | BIGINT | NOT NULL, FK 없음(auth) |
-| `quota_month` | CHAR(7) | NOT NULL, `2026-12`. `YEAR_MONTH`는 MySQL 예약어라 쓰지 않음 |
+| `quota_month` | CHAR(7) | NOT NULL, `2026-12`. Asia/Seoul(KST) 기준 달. `YEAR_MONTH`는 MySQL 예약어라 쓰지 않음 |
 | `limit_tokens` | BIGINT | NOT NULL, CHECK ≥ 0 |
 | `used_tokens` | BIGINT | NOT NULL, 기본 0, CHECK ≥ 0 |
 | `reserved_tokens` | BIGINT | NOT NULL, 기본 0, CHECK ≥ 0 |
@@ -298,7 +301,7 @@ erDiagram
 
 | 인덱스 | 컬럼 | 이유 |
 | --- | --- | --- |
-| `uk_monthly_quota_member_month` | UNIQUE (`member_id`, `quota_month`) | E1. 잠금 쿼리가 유니크 등치 조회라 InnoDB가 그 레코드 하나만 잠금(갭 락 없음). 같은 달 행이 둘 생기지 않게 함. S-08의 `member_id IN (...) AND quota_month=?`도 이 인덱스를 씀 |
+| `uk_monthly_quota_member_month` | UNIQUE (`member_id`, `quota_month`) | E1. 잠금 쿼리가 유니크 등치 조회라 InnoDB가 그 레코드 하나만 잠금(갭 락 없음). 같은 달 행이 둘 생기지 않게 함. 첫 예약 두 건이 동시에 와도 `INSERT IGNORE` 하나만 들어가고 다른 하나는 무시됨. S-08의 `member_id IN (...) AND quota_month=?`도 이 인덱스를 씀 |
 
 ### usage_record
 
@@ -334,7 +337,7 @@ erDiagram
 | `owner_id` | BIGINT | NOT NULL. 작성자 memberId, FK 없음 |
 | `department_id` | BIGINT | NOT NULL. 작성자의 부서(`DEPARTMENT` 범위 판단용) |
 | `title` | VARCHAR(100) | NOT NULL |
-| `body` | TEXT | NOT NULL |
+| `body` | TEXT | NOT NULL. 등록·수정 때 guard 정책으로 마스킹한 본문 |
 | `visibility` | VARCHAR(20) | NOT NULL, `PRIVATE`·`DEPARTMENT`·`COMPANY` |
 | `created_at`, `updated_at` | DATETIME(6) | NOT NULL |
 
@@ -348,7 +351,7 @@ erDiagram
 
 ### audit_log
 
-요청 하나의 감사 기록입니다(F-22). `CompletionRecorded`, `CompletionFailed` Outbox 메시지를 audit 핸들러가 소비해 만듭니다.
+요청 하나의 감사 기록입니다(F-22). `CompletionRecorded`, `CompletionFailed`, `RequestRejected` Outbox 메시지를 audit 핸들러가 소비해 만듭니다. 분당 제한, 차단 정책, 월 한도로 거절된 요청도 남습니다([ADR 0005](adr/0005-audit-rejected-requests.md)).
 
 | 컬럼 | 타입 | 제약 |
 | --- | --- | --- |
@@ -357,13 +360,14 @@ erDiagram
 | `department_id` | BIGINT | NOT NULL. 요청 당시 부서 |
 | `conversation_id` | BIGINT | NOT NULL |
 | `requested_model_id` | BIGINT | NOT NULL. 사용자가 고른 모델 |
-| `model_id` | BIGINT | NULL. 실제로 답한 모델, `FAILED`면 NULL |
-| `outcome` | VARCHAR(20) | NOT NULL, `COMPLETED`·`FAILED` |
+| `model_id` | BIGINT | NULL. 실제로 답한 모델, 모델 응답이 없으면 NULL |
+| `outcome` | VARCHAR(20) | NOT NULL, `COMPLETED`·`FAILED`·`BLOCKED`·`QUOTA_EXCEEDED`·`RATE_LIMITED` |
 | `failure_code` | VARCHAR(50) | NULL. `ALL_PROVIDERS_UNAVAILABLE`, `PROVIDER_REJECTED` |
-| `masked_count` | INT | NOT NULL |
+| `masked_count` | INT | NOT NULL. 분당 제한 거절은 마스킹 전이라 0 |
+| `detected` | JSON | NOT NULL. 탐지 종류별 건수(`{"PHONE":1}`), 없으면 `{}` |
 | `fallback_used` | BOOLEAN | NOT NULL |
-| `input_tokens`, `output_tokens` | INT | NOT NULL, `FAILED`면 0 |
-| `masked_prompt` | TEXT | NOT NULL. 마스킹을 거친 사용자 발화 |
+| `input_tokens`, `output_tokens` | INT | NOT NULL, 모델 응답이 없으면 0 |
+| `masked_prompt` | TEXT | NULL. 마스킹을 거친 사용자 발화. 거절된 요청은 NULL |
 | `occurred_at` | DATETIME(6) | NOT NULL. 이벤트 시각 |
 | `recorded_at` | DATETIME(6) | NOT NULL. 소비한 시각. `recorded_at - occurred_at`이 E5 반영 지연 |
 | `source_outbox_id` | BIGINT | NOT NULL |
@@ -376,7 +380,7 @@ erDiagram
 | `idx_audit_log_department_time` | (`department_id`, `occurred_at`, `id`) | E4 부서 필터, S-07 부서 관리자 대시보드 |
 | `idx_audit_log_model_time` | (`requested_model_id`, `occurred_at`, `id`) | E4 모델 필터, 대시보드 모델별 실패 건수 |
 
-InnoDB 보조 인덱스에는 PK가 붙으므로 끝의 `id`는 없어도 같은 순서가 되지만, 키셋 정렬 키를 읽는 사람에게 드러내려고 적습니다. `masked` 필터는 값이 두 개뿐이라 인덱스를 따로 두지 않고 위 인덱스로 읽은 행에서 거릅니다. E4의 Before(offset)와 After(키셋) 비교는 이 인덱스로 `EXPLAIN`의 `rows`를 봅니다.
+InnoDB 보조 인덱스에는 PK가 붙으므로 끝의 `id`는 없어도 같은 순서가 되지만, 키셋 정렬 키를 읽는 사람에게 드러내려고 적습니다. `masked`와 `outcome` 필터는 값이 적어 인덱스를 따로 두지 않고 위 인덱스로 읽은 행에서 거릅니다. E4의 Before(offset)와 After(키셋) 비교는 이 인덱스로 `EXPLAIN`의 `rows`를 봅니다.
 
 ### outbox_message
 
@@ -394,7 +398,7 @@ InnoDB 보조 인덱스에는 PK가 붙으므로 끝의 `id`는 없어도 같은
 | --- | --- | --- |
 | `idx_outbox_unprocessed` | (`processed_at`, `id`) | 워커의 `WHERE processed_at IS NULL ORDER BY id LIMIT 1 FOR UPDATE SKIP LOCKED`가 처리 안 된 첫 행을 바로 찾음. D2의 미처리 건수 조회도 이 인덱스 |
 
-한 메시지를 audit과 usage 두 핸들러가 받습니다. 지금 패턴은 `event_type`마다 핸들러 하나라서, 핸들러를 여러 개 두는 방법(디스패처가 모두 부름, 또는 소비자별 행)은 열린 질문 Q11입니다. 어느 쪽이든 소비자 테이블의 `source_outbox_id` 유니크 키가 중복 반영을 막습니다. 실패 재시도용 `attempts` 컬럼은 패턴의 TODO대로 E5에서 추가합니다.
+`CompletionRecorded` 하나를 audit과 usage 두 핸들러가 받습니다. `OutboxRelay`는 이벤트마다 핸들러 목록을 두고, 모든 핸들러와 완료 표시를 한 트랜잭션에서 처리합니다(PR #20). 하나가 실패하면 전부 롤백되고 다시 받으므로, 소비자 테이블의 `source_outbox_id` 유니크 키가 중복 반영을 막습니다. 실패 재시도용 `attempts` 컬럼은 패턴의 TODO대로 E5에서 추가합니다.
 
 ## 이벤트 payload
 
@@ -402,8 +406,9 @@ ERD가 요구하는 필드를 이벤트에 담아야 합니다. 지금 패턴의
 
 | 이벤트 | 필드 | 소비자 |
 | --- | --- | --- |
-| `CompletionRecorded` | memberId, departmentId, conversationId, **messageId**, **requestedModelId**, modelId, inputTokens, outputTokens, costMicros, piiCount, fallbackUsed, **maskedPrompt**, occurredAt | audit(`audit_log`), usage(`usage_record`) |
-| `CompletionFailed` | memberId, departmentId, conversationId, modelId(= 요청 모델), reason(= `failure_code`), **piiCount**, **maskedPrompt**, occurredAt | audit(`audit_log`) |
+| `CompletionRecorded` | memberId, departmentId, conversationId, **messageId**, **requestedModelId**, modelId, inputTokens, outputTokens, costMicros, piiCount, **detected**, fallbackUsed, **maskedPrompt**, occurredAt | audit(`audit_log`), usage(`usage_record`) |
+| `CompletionFailed` | memberId, departmentId, conversationId, modelId(= 요청 모델), reason(= `failure_code`), **piiCount**, **detected**, **maskedPrompt**, occurredAt | audit(`audit_log`) |
+| **`RequestRejected`**(새 이벤트) | memberId, departmentId, conversationId, requestedModelId, outcome(`BLOCKED`·`QUOTA_EXCEEDED`·`RATE_LIMITED`), piiCount, detected, occurredAt. 본문은 넣지 않음 | audit(`audit_log`) |
 
 ## 엔드포인트가 쓰는 테이블
 
@@ -414,7 +419,7 @@ ERD가 요구하는 필드를 이벤트에 담아야 합니다. 지금 패턴의
 | [gateway.md](api/gateway.md) | `llm_model`, `department_allowed_model` | ✓ |
 | [guard.md](api/guard.md) | `pii_policy` | ✓ |
 | [usage.md](api/usage.md) | `monthly_quota`, `usage_record`, `outbox_message` | ✓ |
-| [template.md](api/template.md) | `prompt_template` | ✓ |
+| [template.md](api/template.md) | `prompt_template`, `pii_policy` | ✓ |
 | [audit.md](api/audit.md) | `audit_log`, `usage_record`, `outbox_message` | ✓ |
 
 ## 검증 계획과 연결
@@ -424,8 +429,8 @@ ERD가 요구하는 필드를 이벤트에 담아야 합니다. 지금 패턴의
 | 실험 | 설계에 필요한 것 | ERD | API·ADR | 상태 |
 | --- | --- | --- | --- | --- |
 | E1 한도 동시 예약 | `monthly_quota`(회원·월 유니크), 락 쿼리 | `uk_monthly_quota_member_month` | [usage.md "한도가 바뀌는 순서"](api/usage.md), [ADR 0002](adr/0002-quota-pessimistic-lock.md) | 반영 |
-| E2 LLM 지연 격리 | 트랜잭션 분리 구조, 커넥션 풀 지표 노출 | `idx_conversation_member`(지연 중 재는 대화 목록 쿼리) | [chat.md "처리 순서"](api/chat.md)의 트랜잭션 1 → 밖 → 2, [README "운영 엔드포인트"](api/README.md)의 `hikaricp.*` | 반영. 지표 노출 범위는 Q8 |
-| E3 대체 모델 전환 | `llm_model.fallback_model_id`, 전환 지표 | `llm_model.fallback_model_id`, `audit_log.fallback_used`, `usage_record.fallback_used` | [gateway.md](api/gateway.md) 대체 사슬, SSE `done.fallbackUsed`, 대시보드 `fallbackCount`, `relay.gateway.fallback` 카운터 | 반영. 스트리밍 중 전환은 Q7 |
+| E2 LLM 지연 격리 | 트랜잭션 분리 구조, 커넥션 풀 지표 노출 | `idx_conversation_member`(지연 중 재는 대화 목록 쿼리) | [chat.md "처리 순서"](api/chat.md)의 트랜잭션 1 → 밖 → 2, [README "운영 엔드포인트"](api/README.md)의 `hikaricp.*` | 반영. 지표는 관리 포트로만(결정 Q8) |
+| E3 대체 모델 전환 | `llm_model.fallback_model_id`, 전환 지표 | `llm_model.fallback_model_id`, `audit_log.fallback_used`, `usage_record.fallback_used` | [gateway.md](api/gateway.md) 대체 사슬, SSE `done.fallbackUsed`, 대시보드 `fallbackCount`, `relay.gateway.fallback` 카운터 | 반영. MVP는 응답 전체 뒤 `delta` 한 번(결정 Q7) |
 | E4 감사 로그 깊은 페이지 | `audit_log`의 (조건 컬럼, id) 복합 인덱스, 키셋 API 형식 | `idx_audit_log_{time,member_time,department_time,model_time}` | [README "키셋 페이지네이션"](api/README.md), [audit.md](api/audit.md) 필터 하나 제한 | 반영 |
-| E5 감사·사용량 기록 방식 | `outbox_message` 테이블, 멱등 소비 | `outbox_message`, `idx_outbox_unprocessed`, `uk_usage_record_source`, `uk_audit_log_source`, `audit_log.recorded_at` | [audit.md](api/audit.md)의 `recordedAt - occurredAt` | 반영. 한 이벤트 여러 소비자는 Q11 |
+| E5 감사·사용량 기록 방식 | `outbox_message` 테이블, 멱등 소비 | `outbox_message`, `idx_outbox_unprocessed`, `uk_usage_record_source`, `uk_audit_log_source`, `audit_log.recorded_at` | [audit.md](api/audit.md)의 `recordedAt - occurredAt` | 반영. 한 이벤트 여러 소비자는 PR #20(결정 Q11). 거절 요청도 `RequestRejected`로 같은 경로(결정 Q5) |
 | E6 스킬 효과 | 작업 세트 정의, PR별 기록 | 해당 없음 | 해당 없음. `docs/experiments/E6.md`와 PR 템플릿 "AI 검증"에 기록 | 이 문서 범위 밖 |

@@ -174,18 +174,30 @@ pstack 없이 작업할 때의 순서입니다. pstack을 쓸 때는 pstack 워�
 - 애그리거트 사이에 `@ManyToOne`이나 객체 참조가 있는가
 - 업무 규칙이 유스케이스에 있고 엔티티에는 getter만 있는가(빈약한 도메인)
 - 이벤트를 트랜잭션 밖에서 기록하는가, 외부로 보내는 소비자에 멱등 처리가 없는가
+- 거절 경로의 `RequestRejected`를 롤백될 트랜잭션 1 안에서 기록하는가(같이 사라짐)
 - 구현이 하나뿐인 인터페이스를 추가했는가
 - 한 파일에 최상위 타입이 둘 이상이거나, 150줄을 넘겨서 나눌 때가 됐는가
 - Command·Result·Request·Response가 `dto/` 밖에 있거나, 설정 클래스가 `config/` 밖에 있는가
 - memberId나 부서를 JWT가 아니라 요청 값에서 받는가
 
+## 정한 것
+
+설계 결정 전체는 [docs/api/README.md "결정 기록"](../../../docs/api/README.md#결정-기록)에 있습니다. 백엔드 코드에 바로 닿는 것만 모았습니다.
+
+- **시간대:** 월·일 경계는 Asia/Seoul입니다. `Clock` 빈은 Asia/Seoul로 등록하고, 시각 값은 UTC로 저장합니다.
+- **401:** `ErrorKind.UNAUTHORIZED`를 씁니다(`INVALID_CREDENTIALS`, `REFRESH_TOKEN_INVALID`).
+- **한도 행:** 그달 첫 예약 때 `insertIfAbsent`로 만들고 잠급니다. 기본 한도는 `usage.default-monthly-limit-tokens`입니다([ADR 0006](../../../docs/adr/0006-quota-row-auto-create.md)). 부서 한도는 없습니다.
+- **거절 감사:** 분당 제한·차단·한도 초과는 트랜잭션 1 롤백 뒤 `REQUIRES_NEW`로 `RequestRejected`를 Outbox에 기록합니다([ADR 0005](../../../docs/adr/0005-audit-rejected-requests.md)).
+- **분당 요청 제한(F-11):** Redis 고정 창, 회원 20회/분, 부서 200회/분(`usage.rate-limit.*`). Redis 장애 때는 통과시키고 경고 로그를 남깁니다.
+- **actuator:** 외부에는 `health`만 열고, `prometheus`·`metrics`는 `management.server.port`로만 냅니다.
+- **FK:** 같은 컨텍스트 안에서만 겁니다([ADR 0004](../../../docs/adr/0004-foreign-keys.md)).
+
 ## 아직 정하지 않은 것
 
 - **예시 코드 컴파일 확인:** [references/patterns.md](references/patterns.md)와 [references/testing.md](references/testing.md)의 Java 예시는 모두 문법 검사를 통과했고, domain 코드는 실제로 컴파일해 도메인 테스트 기대값까지 확인했습니다. Spring을 쓰는 코드는 `backend/`를 처음 만드는 PR에서 그대로 컴파일하고 테스트를 돌려 확인한 뒤 이 항목을 지웁니다.
 - **Spring Boot 정확한 버전:** 4.1 계열을 가정합니다. 첫 PR에서 고정합니다.
-- **응답 스트리밍(SSE)의 트랜잭션 경계:** 예시는 응답을 한 번에 받는 모양입니다. 스트리밍은 예약 → 스트림 → 정산 순서를 지키되, 연결이 중간에 끊겼을 때 정산 규칙을 첫 스트리밍 구현 때 정합니다.
+- **토큰 단위 스트리밍:** MVP는 제공사 응답을 다 받은 뒤 SSE `delta` 한 번으로 보냅니다(예시 코드 모양 그대로). 토큰 단위 스트리밍은 확장 단계이고, 그때 대체 전환은 첫 토큰을 보내기 전까지만 합니다. 연결이 중간에 끊겼을 때 정산 규칙은 그 구현 때 정합니다.
 - **마이그레이션 도구:** Flyway를 가정합니다. ERD를 확정할 때 정합니다.
-- **분당 요청 제한(F-11) 구현:** Redis 고정 창을 가정합니다. 구현할 때 확정합니다.
 - **ArchUnit:** `backend/`를 만들 때 함께 넣고, type:decision Issue로 확정합니다.
 - **패키지 루트:** `com.relaydesk`로 가정합니다.
 

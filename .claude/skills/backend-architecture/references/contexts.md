@@ -20,7 +20,7 @@
 
 채팅 메시지 하나가 지나는 순서입니다. `chat`의 `SendMessageUseCase`가 조율합니다.
 
-1. **트랜잭션 1:** 대화 주인 확인(chat) → 허용 모델 확인(`gateway.ModelAccessService`) → 마스킹(`guard.MaskingService`, 차단이면 여기서 거절) → 한도 예약(`usage.QuotaService.reserve`) → 마스킹된 사용자 메시지 저장
+1. **트랜잭션 1:** 대화 주인 확인(chat) → 허용 모델 확인(`gateway.ModelAccessService`) → 마스킹(`guard.MaskingService`, 차단이면 여기서 거절) → 한도 예약(`usage.QuotaService.reserve`, 그달 행이 없으면 기본 한도로 만든 뒤 잠금) → 마스킹된 사용자 메시지 저장
 2. **트랜잭션 밖:** 모델 호출(`gateway.CompletionService.complete`). 기본 모델이 사용 불가면 대체 모델로 넘어갑니다.
 3. **트랜잭션 2:** 응답 메시지 저장 → 실제 토큰으로 정산(`usage.QuotaService.settle`) → `CompletionRecorded` 이벤트 기록. 모든 모델이 실패하면 예약을 풀고(`release`) 실패 이벤트를 남깁니다.
 
@@ -33,6 +33,7 @@
 | chat → usage | 동기, `QuotaService` | 트랜잭션 1에서 예약하고 트랜잭션 2에서 정산합니다. 예약과 메시지 저장은 **일부러 한 트랜잭션**으로 묶어서, 예약만 남고 메시지가 없는 상태를 만들지 않습니다 |
 | chat → gateway | 동기, `CompletionService`, 트랜잭션 밖 | 모델을 호출합니다. 대체 모델 전환은 gateway 안에서 합니다 |
 | chat → audit, usage | 비동기, `CompletionRecorded` 이벤트 | 감사 로그를 남기고 일별 사용량을 집계합니다 |
+| chat → audit | 비동기, `RequestRejected` 이벤트 | 분당 제한, 차단 정책, 월 한도로 거절한 요청을 감사 로그에 남깁니다. 트랜잭션 1이 롤백된 뒤 별도의 짧은 트랜잭션에서 기록하고, 본문 없이 탐지 종류별 건수만 넣습니다(ADR 0005) |
 | usage → 외부 알림 | 비동기, `QuotaThresholdReached` 이벤트 | 한도 80% 도달 알림. 받는 쪽은 멱등해야 합니다 |
 | Gemini·Groq → gateway | ACL 어댑터 | 제공사 응답과 오류를 `CompletionResult`로 번역합니다 |
 | 모든 컨텍스트 → auth | 호출하지 않음, JWT | 회원 id는 `jwt.getSubject()`, 부서는 `dept` 클레임, 역할은 `role` 클레임에서 꺼냅니다. 회원 정보가 더 필요하면 auth `application/service`에 공개 서비스를 만듭니다 |
@@ -61,10 +62,11 @@
 | 대체 모델 | fallback | 기본 모델이 사용 불가(429, 5xx, 타임아웃)일 때 대신 부르는 모델 |
 | 사용 불가 | `Unavailable` | 제공사가 지금 응답할 수 없는 상태. 대체 모델로 넘어갈 수 있습니다 |
 | 거절 | `Rejected` | 제공사가 요청 자체를 거절한 상태(400, 401, 403). 대체 모델로 넘어가지 않습니다 |
+| 요청 거절 | `RequestRejected` | 우리 정책(분당 제한, 차단, 월 한도)이 모델에 보내기 전에 막은 요청. 제공사의 `Rejected`와 다릅니다 |
 | 민감정보 | Pii | 주민등록번호, 계좌번호, 카드번호, 전화번호, 이메일 |
 | 마스킹 | masking | 민감정보를 `[주민번호]`처럼 종류 표시로 바꾸는 것 |
 | 차단 | block | 민감정보가 있으면 요청을 보내지 않는 정책 |
-| 월 한도 | MonthlyQuota | 회원별 한 달 토큰 한도와 사용·예약량 |
+| 월 한도 | MonthlyQuota | 회원별 한 달 토큰 한도와 사용·예약량. 달은 Asia/Seoul 기준이고, 그달 첫 예약 때 기본 한도로 만들어집니다. 부서 한도는 없습니다 |
 | 예약 | reserve | 모델 호출 전에 예상 토큰만큼 한도를 잡아 두는 것 |
 | 정산 | settle | 응답을 받은 뒤 예약을 실제 토큰으로 바꾸는 것 |
 | 해제 | release | 호출이 실패해 예약을 돌려놓는 것 |

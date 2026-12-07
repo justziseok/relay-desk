@@ -2,6 +2,8 @@
 
 직원이 외부 LLM을 안전하게, 정해진 예산 안에서 쓰도록 중간에서 관리하는 사내 AI 게이트웨이입니다. 1인 포트폴리오 프로젝트이고, 기능 ID(F-xx)와 화면 ID(S-xx)는 [docs/service-overview.md](docs/service-overview.md)를, 실험과 장애 훈련은 [docs/verification-plan.md](docs/verification-plan.md)를 따릅니다.
 
+응답, 커밋 메시지, PR·Issue 본문, 코드 리뷰는 한국어로 쓴다. 코드 식별자와 명령어는 원문 그대로 둔다.
+
 ## 레포 구조
 
 ```
