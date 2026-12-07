@@ -1,0 +1,22 @@
+name: pr-title
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+
+permissions:
+  contents: read
+
+jobs:
+  title:
+    runs-on: ubuntu-latest
+    steps:
+      - name: 'type: 한국어 요약 형식인지 확인'
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          pattern='^(feat|fix|docs|chore|refactor|test): '
+          if [[ ! "$TITLE" =~ $pattern ]]; then
+            echo "::error::PR 제목은 feat|fix|docs|chore|refactor|test 중 하나와 ': '로 시작해야 합니다: $TITLE"
+            exit 1
+          fi

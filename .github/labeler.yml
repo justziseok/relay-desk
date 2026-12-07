@@ -1,0 +1,16 @@
+area:backend:
+  - changed-files:
+      - any-glob-to-any-file: 'backend/**'
+
+area:web:
+  - changed-files:
+      - any-glob-to-any-file: 'web/**'
+
+area:infra:
+  - changed-files:
+      - any-glob-to-any-file:
+          - '.github/**'
+          - '.claude/**'
+          - 'scripts/**'
+          - 'backend/compose.yaml'
+          - '.gitattributes'

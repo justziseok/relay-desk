@@ -2,7 +2,7 @@
 
 Java 21, Spring Boot 4.1 기준 예시입니다. 파일 하나에 최상위 타입 하나씩 두었고, import는 생략했습니다. 새 코드는 이름만 바꿔 이 모양을 따릅니다.
 
-**검증 상태:** 모든 예시는 Java 21 문법 검사를 통과했습니다. domain 패키지 코드는 JPA 어노테이션 대역으로 실제 컴파일했고, [testing.md](testing.md)의 도메인 테스트 기대값을 그대로 실행해 확인했습니다. Spring을 쓰는 코드(application, adapter, common의 web·outbox)는 아직 Spring과 함께 컴파일하지 않았습니다. `backend/`를 처음 만드는 PR에서 그대로 옮겨 컴파일하고 테스트를 돌린 뒤 이 문단을 지웁니다.
+**검증 상태:** 모든 예시는 Java 21 문법 검사를 통과했습니다. common(error, web, outbox)과 usage 예시는 `backend/`에 그대로 옮겨 Spring Boot 4.1.3과 함께 컴파일했습니다(#27). 옮길 때 import만 더했습니다. guard, gateway, chat, audit 예시는 아직 Spring과 함께 컴파일하지 않았습니다. 그 컨텍스트를 처음 만드는 PR에서 옮겨 컴파일한 뒤 이 문단을 고칩니다.
 
 ## 공통: 에러
 

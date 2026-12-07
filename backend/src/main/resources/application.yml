@@ -1,0 +1,27 @@
+spring:
+  application:
+    name: relay-desk
+  datasource:
+    url: ${DB_URL:jdbc:mysql://localhost:3306/relaydesk}
+    username: ${DB_USERNAME:relaydesk}
+    password: ${DB_PASSWORD}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: ${JPA_DDL_AUTO:validate}
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+
+usage:
+  default-monthly-limit-tokens: ${USAGE_DEFAULT_MONTHLY_LIMIT_TOKENS:200000}
+  rate-limit:
+    member-per-minute: ${USAGE_RATE_LIMIT_MEMBER_PER_MINUTE:20}
+    department-per-minute: ${USAGE_RATE_LIMIT_DEPARTMENT_PER_MINUTE:200}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health

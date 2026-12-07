@@ -1,0 +1,19 @@
+services:
+  mysql:
+    image: mysql:8.4
+    environment:
+      MYSQL_DATABASE: relaydesk
+      MYSQL_USER: ${DB_USERNAME:-relaydesk}
+      MYSQL_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD를 .env.local에 설정하세요}
+      MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:?DB_ROOT_PASSWORD를 .env.local에 설정하세요}
+    ports:
+      - "3306:3306"
+    volumes:
+      - mysql-data:/var/lib/mysql
+  redis:
+    image: redis:7.4
+    ports:
+      - "6379:6379"
+
+volumes:
+  mysql-data:
