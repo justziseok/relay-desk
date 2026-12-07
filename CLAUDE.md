@@ -34,6 +34,12 @@ scripts/     레포 운영 스크립트(라벨 설정 등)
 - 커밋 메시지와 PR 제목은 `type: 한국어 요약` 형식입니다. type은 `feat`, `fix`, `docs`, `chore`, `refactor`, `test`입니다(예: `chore: .gitignore 추가`).
 - 규칙이나 스택을 바꾸면 type:decision Issue를 남깁니다.
 
+## 기록
+
+- 실패를 해결하면 `/record-issue`로 type:trouble Issue를 남깁니다. 실패는 PostToolUseFailure hook이 `.claude/logs/failures.jsonl`(gitignore)에 모읍니다.
+- 세션을 마칠 때는 `/devlog`로 그날 devlog Issue에 세션 기록을 댓글로 남깁니다.
+- 면접에 쓸 만한 trouble Issue에는 `story` 라벨을 붙이고 `/write-story`로 초안을 씁니다.
+
 ## PR과 리뷰
 
 - PR 본문은 [.github/PULL_REQUEST_TEMPLATE.md](.github/PULL_REQUEST_TEMPLATE.md)를 따릅니다. "AI 검증" 항목은 비워 두지 않습니다. AI가 만든 결과물에서 테스트, 리뷰, 실행으로 찾아 고친 것을 "무엇이 틀렸고, 어떻게 찾았고, 어떻게 고쳤는지" 한 줄씩 적고, 없으면 "없음"과 확인한 방법을 적습니다. 고친 것이 있으면 `ai-caught` 라벨을 붙입니다.
@@ -51,4 +57,4 @@ scripts/     레포 운영 스크립트(라벨 설정 등)
 - `.claude/settings.json`의 PreToolUse hook(`.claude/hooks/require_convention_skill.py`)이 `backend/`나 `web/` 파일을 고치기(Edit, Write, MultiEdit, NotebookEdit) 전에, 그 세션이나 서브에이전트가 해당 스킬을 읽었는지 검사합니다. 읽지 않았으면 수정을 막습니다.
 - 막히면 Skill 도구로 안내된 스킬을 불러온 뒤 다시 시도합니다. hook을 끄거나 우회하지 않습니다.
 - hook은 `.claude/hooks/run-python.sh`가 실제로 실행되는 Python 3(python3, python, py -3 순서)를 찾아 실행합니다. Python이 없으면 경고만 남기고 건너뜁니다.
-- hook을 고치면 `bash .claude/hooks/run-python.sh .claude/hooks/test_require_convention_skill.py`로 검사합니다.
+- hook을 고치면 `bash .claude/hooks/run-python.sh .claude/hooks/test_require_convention_skill.py`와 `bash .claude/hooks/run-python.sh .claude/hooks/test_failure_log.py`로 검사합니다.

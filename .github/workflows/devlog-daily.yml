@@ -1,0 +1,38 @@
+name: devlog-daily
+
+# 매일 23:50 KST에 그날(KST 00:00~24:00) 머지된 PR, 닫힌 Issue, 새 trouble Issue, ai-caught PR을
+# 그날 devlog Issue 본문에 표로 씁니다. gh CLI와 GITHUB_TOKEN만 쓰고 Claude는 부르지 않습니다.
+on:
+  schedule:
+    - cron: "50 14 * * *"
+  workflow_dispatch:
+    inputs:
+      date:
+        description: "KST 날짜 YYYY-MM-DD (비우면 KST 오늘)"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+  issues: write
+  pull-requests: read
+
+concurrency:
+  group: devlog-daily
+  cancel-in-progress: false
+
+jobs:
+  devlog:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: 그날 devlog Issue 본문 갱신
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DAY: ${{ inputs.date }}
+        # 스케줄 실행은 늦게 시작해 자정을 넘길 수 있으므로 3시간 전의 KST 날짜를 씁니다.
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == "schedule" ]]; then
+            DAY=$(TZ=KST-9 date -d '3 hours ago' +%F)
+          fi
+          scripts/devlog-daily.sh ${DAY:+"$DAY"}

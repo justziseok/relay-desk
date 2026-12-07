@@ -20,6 +20,9 @@ labels=(
   "area:web|fbca04|web/"
   "area:infra|c5def5|배포, CI, 인프라"
   "ai-caught|b60205|AI 결과물에서 테스트·리뷰·실행으로 잘못을 찾아 고침"
+  "type:trouble|e99695|개발 중 겪은 실패와 해결 기록(/record-issue)"
+  "devlog|fef2c0|개발일지와 주간 회고"
+  "story|7057ff|면접 스토리로 쓸 만한 기록(/write-story)"
 )
 
 for entry in "${labels[@]}"; do
