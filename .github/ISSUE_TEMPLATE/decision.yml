@@ -1,0 +1,39 @@
+name: 결정
+description: 규칙, 구조, 스택을 바꾸거나 정합니다. ADR로 남길 내용입니다.
+title: "decision: "
+labels: ["type:decision"]
+body:
+  - type: textarea
+    id: context
+    attributes:
+      label: 배경
+      description: 무엇을 정해야 하고, 지금 무엇이 문제인지
+    validations:
+      required: true
+  - type: textarea
+    id: options
+    attributes:
+      label: 선택지
+      description: 둘 이상의 모양과 각각의 장단점
+      value: |
+        1.
+        2.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: 제안
+      description: 고를 선택지와 이유
+    validations:
+      required: true
+  - type: textarea
+    id: impact
+    attributes:
+      label: 영향
+      description: 바뀌는 스킬, 문서, 코드
+  - type: textarea
+    id: decision
+    attributes:
+      label: 결정
+      description: 사람이 정한 뒤 채웁니다.

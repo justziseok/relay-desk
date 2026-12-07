@@ -1,0 +1,16 @@
+changelog:
+  categories:
+    - title: 새 기능
+      labels: ["type:feat"]
+    - title: 버그 수정
+      labels: ["type:fix"]
+    - title: 결정
+      labels: ["type:decision"]
+    - title: 리팩터링
+      labels: ["type:refactor"]
+    - title: 테스트
+      labels: ["type:test"]
+    - title: 문서
+      labels: ["type:docs"]
+    - title: 기타
+      labels: ["type:chore", "*"]

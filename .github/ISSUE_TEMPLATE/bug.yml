@@ -1,0 +1,50 @@
+name: 버그
+description: 기대와 다르게 동작하는 것을 알립니다.
+title: "fix: "
+labels: ["type:fix"]
+body:
+  - type: markdown
+    attributes:
+      value: 시크릿, 토큰, 실제 메시지 원문은 적지 않습니다. 필요하면 가린 값을 씁니다.
+  - type: dropdown
+    id: area
+    attributes:
+      label: 영역
+      multiple: true
+      options:
+        - backend
+        - web
+        - infra
+    validations:
+      required: true
+  - type: input
+    id: feature-id
+    attributes:
+      label: 관련 기능 ID
+      placeholder: F-16
+  - type: textarea
+    id: steps
+    attributes:
+      label: 재현 방법
+      value: |
+        1.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: 기대한 동작
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: 실제 동작
+      description: 에러 메시지, 로그, 스크린샷
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: 환경
+      placeholder: 로컬 Docker Compose / EC2, 브라우저, 커밋
