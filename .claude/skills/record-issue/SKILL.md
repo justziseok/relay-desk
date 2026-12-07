@@ -16,7 +16,7 @@ bash .claude/hooks/run-python.sh .claude/hooks/failure_log.py list
 처리하지 않은 실패가 JSON 한 줄씩 나옵니다(`id`, `at`(KST), `session_id`, `tool`, `target`, `error`). 대화에서 다룬 실패와 맞는 것을 고릅니다.
 
 - 같은 원인에서 나온 실패는 한 Issue로 묶습니다.
-- 오타, 검색 결과 없음, 곧바로 다시 실행해 지나간 일처럼 배울 것이 없는 실패는 Issue로 만들지 않습니다. 남길 것이 없으면 사용자에게 그렇게 말하고 끝냅니다.
+- 오타, 검색 결과 없음, 곧바로 다시 실행해 지나간 일처럼 배울 것이 없는 실패는 Issue로 만들지 않고 넘김으로 표시합니다: `bash .claude/hooks/run-python.sh .claude/hooks/failure_log.py mark <id> [<id>...] --dismiss`. 넘긴 실패는 목록과 안내에서 빠집니다.
 - 로그에 없지만 대화에서 겪은 실패(테스트가 틀린 값을 기대함, 리뷰에서 잡힌 버그 등)도 기록할 수 있습니다.
 
 ## 2. Issue 본문

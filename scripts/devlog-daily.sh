@@ -83,6 +83,12 @@ if $dry_run; then
 fi
 
 script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-number=$("$script_dir/devlog-issue.sh" "$day")
+if [[ -z "$merged$closed$trouble$caught" ]]; then
+  # 활동이 없는 날은 Issue를 새로 만들지 않습니다. 세션 댓글로 이미 만들어진 Issue는 갱신합니다.
+  number=$("$script_dir/devlog-issue.sh" --find "$day")
+  [[ -z "$number" ]] && { echo "$day 활동이 없어 devlog Issue를 만들지 않았습니다."; exit 0; }
+else
+  number=$("$script_dir/devlog-issue.sh" "$day")
+fi
 gh issue edit "$number" --body "$body" >/dev/null
 echo "devlog Issue #$number 본문을 갱신했습니다 ($day)."

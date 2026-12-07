@@ -20,16 +20,16 @@ class Project:
         self.failures = os.path.join(root, ".claude", "logs", "failures.jsonl")
 
     def run(self, *args, event=None):
-        stdin = event if isinstance(event, str) or event is None else json.dumps(event)
+        stdin = event if isinstance(event, str) or event is None else json.dumps(event, ensure_ascii=False)
+        # Claude Code처럼 UTF-8 바이트를 넘기고, 인코딩 환경 변수는 지웁니다(Windows 기본 cp949 재현).
+        env = {k: v for k, v in os.environ.items() if k not in ("PYTHONIOENCODING", "PYTHONUTF8")}
         result = subprocess.run(
             [sys.executable, self.script, *args],
-            input=stdin or "",
+            input=(stdin or "").encode("utf-8"),
             capture_output=True,
-            text=True,
-            encoding="utf-8",
-            env={**os.environ, "PYTHONIOENCODING": "utf-8"},
+            env=env,
         )
-        return result.returncode, result.stdout, result.stderr
+        return result.returncode, result.stdout.decode("utf-8"), result.stderr.decode("utf-8")
 
     def entries(self):
         with open(self.failures, encoding="utf-8") as lines:
@@ -79,6 +79,13 @@ def main():
         check(project.entries()[-1]["error"] == "Exit code 2 · ls: cannot access '/x': No such file or directory",
               project.entries()[-1])
 
+        # 한글 명령과 오류도 깨지지 않고 남습니다
+        code, _, err = project.run("record", event=failure(
+            "s0", "ko", tool_input={"command": "ls 한글폴더"}, error="Exit code 2\nls: 한글폴더: 없음"))
+        check(code == 0 and err == "", err)
+        check(project.entries()[-1]["target"] == "ls 한글폴더", project.entries()[-1])
+        check(project.entries()[-1]["error"] == "Exit code 2 · ls: 한글폴더: 없음", project.entries()[-1])
+
         # 파일 도구는 경로만 남기고 내용은 남기지 않습니다
         project.run("record", event=failure(
             "s1", "t2", "Write", {"file_path": "/p/a.md", "content": "채팅 원문 비밀"}, "denied"))
@@ -95,6 +102,13 @@ def main():
             ("mysql -u root --password=hunter2", "hunter2"),
             ("git clone https://user:s3cret@github.com/a/b", "s3cret"),
             ("echo sk-ant-api03-abcdefghijk", "sk-ant-api03"),
+            ('curl -d {"email":"a","password":"pw123"} localhost:8080/api/auth/login', "pw123"),
+            ("curl 'https://x/cb?access_token=tok987&x=1'", "tok987"),
+            ("client_secret=cs555 gemini_api_key=gk444 ./run", "cs555"),
+            ("client_secret=cs555 gemini_api_key=gk444 ./run", "gk444"),
+            ("export DB_PASS=dbpw321", "dbpw321"),
+            ("mysql -u root -pS3cretPw", "S3cretPw"),
+            ("gh api --token tk777 /user", "tk777"),
         ]
         for index, (command, secret) in enumerate(secrets):
             project.run("record", event=failure("s2", f"secret{index}", tool_input={"command": command},
@@ -138,6 +152,18 @@ def main():
 
         project.run("mark", *[f"secret{i}" for i in range(len(secrets))], "long", "--issue", "32")
         check(project.run("remind", event=stop("s2"))[1] == "")
+
+        # dismiss: 배울 것이 없는 실패는 Issue 없이 넘기고 목록에서 뺍니다
+        check(project.run("mark", "ko", "t0", "--dismiss")[0] == 0)
+        check(project.run("list", "--session", "s0")[1] == "")
+        check({e["status"] for e in project.entries() if e["session_id"] == "s0"} == {"dismissed"})
+
+        # 깨진 줄이 있어도 나머지 기록은 읽습니다
+        with open(project.failures, "a", encoding="utf-8") as out:
+            out.write('{"id": "half\n')
+        project.run("record", event=failure("s4", "after"))
+        code, out, err = project.run("list", "--session", "s4")
+        check(code == 0 and json.loads(out)["id"] == "after" and "건너뜁니다" in err, (out, err))
 
         # precompact: 요약 지시에 devlog 재료와 /devlog 안내를 담습니다
         code, out, _ = project.run("precompact", event={"hook_event_name": "PreCompact", "trigger": "auto"})

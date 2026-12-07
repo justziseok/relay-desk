@@ -8,6 +8,7 @@ hook으로 부르는 하위 명령은 stdin으로 이벤트 JSON을 받습니다
 record-issue 스킬이 부르는 하위 명령입니다.
   list [--session ID] [--all]   처리하지 않은 실패(--all이면 전부)를 JSON 한 줄씩 출력합니다.
   mark ID... --issue N          실패를 Issue N으로 옮겼다고 표시합니다.
+  mark ID... --dismiss          배울 것이 없는 실패를 Issue로 만들지 않고 넘깁니다.
 
 로그에는 메시지·파일 원문을 남기지 않습니다. 명령과 오류는 첫 줄만 자르고 시크릿 모양의 값을 가립니다.
 """
@@ -28,14 +29,21 @@ TARGET_LIMIT = 160
 ERROR_LIMIT = 200
 EXIT_CODE_LINE = re.compile(r"Exit code \d+")
 
+SECRET_NAME = r"[A-Za-z0-9_-]*(?:key|token|secret|pass(?:word|wd)?|credential|authorization)[A-Za-z0-9_-]*"
 SECRET_PATTERNS = [
+    # https://user:pass@host
     (re.compile(r"(://)[^/\s:@]+:[^/\s@]+@"), r"\1***@"),
+    # Authorization: Bearer xxx
     (re.compile(r"(?i)\b(bearer|basic)\s+\S+"), r"\1 ***"),
-    (re.compile(r"\b[A-Z0-9_]*(?:KEY|TOKEN|SECRET|PASSWORD|PASSWD)[A-Z0-9_]*=\S+"), "***"),
+    # API_KEY=x, access_token=x, "password":"x", password: x, --token=x
     (
-        re.compile(r"(?i)\b(bearer|token|password|passwd|secret|api[_-]?key|authorization)(\s*[:=]\s*|\s+)\S+"),
+        re.compile(rf"(?i)(?<![A-Za-z0-9])({SECRET_NAME})(\"?\s*[:=]\s*\"?)[^\s\"',&]+"),
         r"\1\2***",
     ),
+    # --token x, token x
+    (re.compile(r"(?i)(?<![A-Za-z0-9])(-{0,2}(?:token|password|passwd|secret|authorization))(\s+)\S+"), r"\1\2***"),
+    # mysql -pSECRET
+    (re.compile(r"(?<!\S)-p\S+"), "-p***"),
     (
         re.compile(
             r"\b(?:sk-[A-Za-z0-9_-]{8,}|gh[pousr]_[A-Za-z0-9]{10,}|github_pat_\w{10,}"
@@ -78,8 +86,16 @@ def target_of(tool_name, tool_input):
 def read_failures():
     if not os.path.exists(FAILURES):
         return []
-    with open(FAILURES, encoding="utf-8") as lines:
-        return [json.loads(line) for line in lines if line.strip()]
+    entries = []
+    with open(FAILURES, encoding="utf-8", errors="replace") as lines:
+        for number, line in enumerate(lines, 1):
+            if not line.strip():
+                continue
+            try:
+                entries.append(json.loads(line))
+            except ValueError:
+                print(f"failures.jsonl {number}번째 줄을 읽을 수 없어 건너뜁니다", file=sys.stderr)
+    return entries
 
 
 def write_failures(entries):
@@ -158,13 +174,17 @@ def list_failures(session, include_all):
 
 
 def mark(ids, issue):
+    """issue가 None이면 Issue로 만들지 않고 넘긴(dismissed) 실패로 표시합니다."""
     wanted = set(ids)
     entries = read_failures()
     found = set()
     for entry in entries:
         if entry["id"] in wanted:
-            entry["status"] = "recorded"
-            entry["issue"] = issue
+            if issue is None:
+                entry["status"] = "dismissed"
+            else:
+                entry["status"] = "recorded"
+                entry["issue"] = issue
             found.add(entry["id"])
     write_failures(entries)
     missing = wanted - found
@@ -182,8 +202,9 @@ def main(argv):
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8")
     if argv and argv[0] in HOOKS:
+        # Windows에서 파이프 stdin은 cp949로 열리므로 바이트를 UTF-8로 직접 읽습니다.
         try:
-            event = json.load(sys.stdin)
+            event = json.loads(sys.stdin.buffer.read().decode("utf-8", errors="replace"))
         except ValueError:
             return 0
         HOOKS[argv[0]](event)
@@ -196,7 +217,9 @@ def main(argv):
     listing.add_argument("--all", action="store_true")
     marking = commands.add_parser("mark")
     marking.add_argument("ids", nargs="+")
-    marking.add_argument("--issue", type=int, required=True)
+    target = marking.add_mutually_exclusive_group(required=True)
+    target.add_argument("--issue", type=int)
+    target.add_argument("--dismiss", action="store_true", help="Issue로 만들지 않고 넘김")
     args = parser.parse_args(argv)
     if args.command == "list":
         list_failures(args.session, args.all)

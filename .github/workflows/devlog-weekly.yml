@@ -65,7 +65,7 @@ jobs:
         run: |
           test -s retro.md || { echo "retro.md가 없습니다. Claude 단계 로그를 확인하세요." >&2; exit 1; }
           title="주간 회고 $WEEK"
-          number=$(gh issue list --label devlog --state all --limit 100 --json number,title \
+          number=$(gh issue list --label devlog --state all --search "\"$title\" in:title" --json number,title \
             --jq "map(select(.title == \"$title\")) | .[0].number // empty")
           if [[ -n "$number" ]]; then
             gh issue edit "$number" --body-file retro.md
