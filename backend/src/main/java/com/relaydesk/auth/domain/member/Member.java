@@ -15,6 +15,7 @@ import jakarta.persistence.Table;
 import jakarta.persistence.UniqueConstraint;
 import java.time.Instant;
 import java.util.Locale;
+import java.util.Objects;
 
 /** 가입하면 PENDING이고, 승인(ACTIVE)되어야 로그인할 수 있습니다. 부서는 id로만 참조합니다. */
 @Entity
@@ -87,7 +88,7 @@ public class Member {
 
     /** 마지막 ADMIN이 사라지지 않도록 자기 역할은 바꾸지 못합니다. */
     public void changeRole(MemberRole role, long changedBy) {
-        if (id != null && id == changedBy) {
+        if (Objects.equals(id, changedBy)) {
             throw new BusinessException(AuthError.CANNOT_CHANGE_OWN_ROLE);
         }
         this.role = role;

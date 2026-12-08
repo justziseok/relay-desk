@@ -27,9 +27,9 @@ public class AdminMemberController {
     private final AdminMemberQueryService queries;
     private final ChangeMemberRoleUseCase changeMemberRole;
 
-    public AdminMemberController(AdminMemberQueryService queries, ChangeMemberRoleUseCase changeRole) {
+    public AdminMemberController(AdminMemberQueryService queries, ChangeMemberRoleUseCase changeMemberRole) {
         this.queries = queries;
-        this.changeMemberRole = changeRole;
+        this.changeMemberRole = changeMemberRole;
     }
 
     @GetMapping
@@ -46,7 +46,7 @@ public class AdminMemberController {
     @PatchMapping("/{memberId}/role")
     public AdminMemberResponse changeRole(
             @AuthenticationPrincipal Jwt jwt, @PathVariable long memberId, @RequestBody @Valid ChangeRoleRequest request) {
-        return AdminMemberResponse.from(changeMemberRole.execute(request.toCommand(Long.valueOf(jwt.getSubject()), memberId)));
+        return AdminMemberResponse.from(changeMemberRole.execute(request.toCommand(Long.parseLong(jwt.getSubject()), memberId)));
     }
 
     /** 역할과 부서는 요청 값이 아니라 토큰의 클레임으로만 정합니다. */
