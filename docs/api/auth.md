@@ -18,7 +18,7 @@
 | PATCH | `/api/v1/admin/members/{memberId}/role` | F-02 | S-08 | ADMIN |
 | PATCH | `/api/v1/admin/members/{memberId}/department` | F-03 | S-08 | ADMIN |
 
-테이블: `member`, `department`. 리프레시 토큰은 Redis(`refresh:{token}` → memberId, TTL 14일)에 두고 테이블을 만들지 않습니다.
+테이블: `member`, `department`. 리프레시 토큰은 Redis(`refresh:{SHA-256(token) hex}` → memberId, TTL 14일)에 두고 원문은 저장하지 않으며 테이블을 만들지 않습니다.
 
 ---
 

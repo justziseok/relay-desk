@@ -48,7 +48,7 @@ backend/src/main/java/com/relaydesk/
     │   └── port/      바깥 시스템 포트(LlmClient), 목록·통계 조회 포트(XxxReader)
     ├── config/        @Configuration, @ConfigurationProperties(SecurityConfig, AuthProperties)
     └── adapter/
-        ├── web/          Controller (Request/Response는 web/dto/)
+        ├── web/          Controller (Request/Response는 web/dto/, 쿠키 같은 도우미는 web/util/)
         ├── persistence/  Spring Data 인터페이스, XxxPersistenceAdapter, 조회 쿼리
         ├── gemini/ groq/ fake/  LLM 제공사 클라이언트(외부 형식을 우리 타입으로 번역)
         ├── redis/        분당 요청 제한, 리프레시 토큰 저장소
@@ -63,7 +63,7 @@ backend/src/main/java/com/relaydesk/
 1. 업무 규칙과 상태 전이(예: "남은 한도보다 많이 예약할 수 없음")는 domain 메서드에 둡니다.
 2. 여러 애그리거트, 외부 호출, 트랜잭션 순서를 조율하는 코드는 application 유스케이스에 둡니다.
 3. HTTP, DB 쿼리, Gemini·Groq 형식, 스케줄은 adapter에 둡니다.
-4. 클래스 종류로도 나눕니다. 계층 바로 아래에는 그 계층의 주인공(application은 UseCase, web은 Controller)만 두고, 주고받는 데이터는 `dto/`, 설정은 `config/`로 보냅니다.
+4. 클래스 종류로도 나눕니다. 계층 바로 아래에는 그 계층의 주인공(application은 UseCase, web은 Controller)만 두고, 주고받는 데이터는 `dto/`, 설정은 `config/`로 보냅니다. 여러 컨트롤러나 메서드가 함께 쓰는 web 도우미(예: `RefreshTokenCookie`)는 `adapter/web/util/`에 둡니다([#86](https://github.com/justziseok/relay-desk/issues/86)).
 5. 두 컨텍스트가 같은 개념을 쓰면 정말 같은 의미인지 먼저 확인합니다. 같으면 값만 `common.domain`에 두고, 다르면 각자 정의합니다. 예를 들어 usage의 "토큰"은 비용 단위이고 gateway의 "토큰"은 제공사 응답의 숫자라서, 각자 정의하고 번역합니다.
 6. 민감정보 탐지 규칙은 순수 계산이므로 guard의 domain 서비스(`PiiMasker`)에 두고 Spring 없이 테스트합니다.
 

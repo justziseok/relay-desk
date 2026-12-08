@@ -166,7 +166,7 @@ erDiagram
 | audit | `audit_log` | AuditLog |
 | common | `outbox_message` | (공통 인프라) |
 
-리프레시 토큰(Redis `refresh:{token}`)과 분당 요청 카운터(Redis `rate:*`)는 테이블이 없습니다.
+리프레시 토큰(Redis `refresh:{SHA-256(token) hex}`, 원문은 저장하지 않음)과 분당 요청 카운터(Redis `rate:*`)는 테이블이 없습니다.
 
 ## 테이블
 
