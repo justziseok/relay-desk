@@ -1,5 +1,7 @@
 package com.relaydesk.auth.domain.member;
 
+import com.relaydesk.auth.domain.AuthError;
+import com.relaydesk.common.error.BusinessException;
 import jakarta.persistence.Column;
 import jakarta.persistence.Embedded;
 import jakarta.persistence.Entity;
@@ -83,6 +85,14 @@ public class Member {
         approval = approval.reject(now);
     }
 
+    /** 마지막 ADMIN이 사라지지 않도록 자기 역할은 바꾸지 못합니다. */
+    public void changeRole(MemberRole role, long changedBy) {
+        if (id != null && id == changedBy) {
+            throw new BusinessException(AuthError.CANNOT_CHANGE_OWN_ROLE);
+        }
+        this.role = role;
+    }
+
     public Long getId() {
         return id;
     }
@@ -109,5 +119,17 @@ public class Member {
 
     public MemberStatus getStatus() {
         return approval.status();
+    }
+
+    public Instant getCreatedAt() {
+        return createdAt;
+    }
+
+    public Instant getApprovedAt() {
+        return approval.approvedAt();
+    }
+
+    public Instant getRejectedAt() {
+        return approval.rejectedAt();
     }
 }

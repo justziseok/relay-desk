@@ -65,4 +65,28 @@ class MemberTest {
                 .isInstanceOfSatisfying(BusinessException.class,
                         e -> assertThat(e.getError()).isEqualTo(AuthError.MEMBER_NOT_PENDING));
     }
+
+    @Test
+    @DisplayName("다른 관리자가 역할을 바꾸면 새 역할이 된다")
+    void changeRole() {
+        Member member = pending();
+
+        member.changeRole(MemberRole.DEPT_ADMIN, 99L);
+
+        assertThat(member.getRole()).isEqualTo(MemberRole.DEPT_ADMIN);
+    }
+
+    @Test
+    @DisplayName("자기 역할은 바꿀 수 없다")
+    void cannotChangeOwnRole() throws Exception {
+        Member member = pending();
+        var id = Member.class.getDeclaredField("id");
+        id.setAccessible(true);
+        id.set(member, 7L);
+
+        assertThatThrownBy(() -> member.changeRole(MemberRole.ADMIN, 7L))
+                .isInstanceOf(BusinessException.class)
+                .extracting(e -> ((BusinessException) e).getError()).isEqualTo(AuthError.CANNOT_CHANGE_OWN_ROLE);
+        assertThat(member.getRole()).isEqualTo(MemberRole.MEMBER);
+    }
 }
