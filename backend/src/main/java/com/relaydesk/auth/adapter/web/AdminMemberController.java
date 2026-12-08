@@ -1,7 +1,9 @@
 package com.relaydesk.auth.adapter.web;
 
 import com.relaydesk.auth.adapter.web.dto.AdminMemberResponse;
+import com.relaydesk.auth.adapter.web.dto.ChangeDepartmentRequest;
 import com.relaydesk.auth.adapter.web.dto.ChangeRoleRequest;
+import com.relaydesk.auth.application.ChangeMemberDepartmentUseCase;
 import com.relaydesk.auth.application.ChangeMemberRoleUseCase;
 import com.relaydesk.auth.application.ReviewSignUpUseCase;
 import com.relaydesk.auth.application.dto.ReviewSignUpCommand;
@@ -31,13 +33,15 @@ public class AdminMemberController {
     private final AdminMemberQueryService queries;
     private final ChangeMemberRoleUseCase changeMemberRole;
     private final ReviewSignUpUseCase reviewSignUp;
+    private final ChangeMemberDepartmentUseCase changeMemberDepartment;
 
     public AdminMemberController(
             AdminMemberQueryService queries, ChangeMemberRoleUseCase changeMemberRole,
-            ReviewSignUpUseCase reviewSignUp) {
+            ReviewSignUpUseCase reviewSignUp, ChangeMemberDepartmentUseCase changeMemberDepartment) {
         this.queries = queries;
         this.changeMemberRole = changeMemberRole;
         this.reviewSignUp = reviewSignUp;
+        this.changeMemberDepartment = changeMemberDepartment;
     }
 
     @GetMapping
@@ -55,6 +59,12 @@ public class AdminMemberController {
     public AdminMemberResponse changeRole(
             @AuthenticationPrincipal Jwt jwt, @PathVariable long memberId, @RequestBody @Valid ChangeRoleRequest request) {
         return AdminMemberResponse.from(changeMemberRole.execute(request.toCommand(Long.parseLong(jwt.getSubject()), memberId)));
+    }
+
+    @PatchMapping("/{memberId}/department")
+    public AdminMemberResponse changeDepartment(
+            @PathVariable long memberId, @RequestBody @Valid ChangeDepartmentRequest request) {
+        return AdminMemberResponse.from(changeMemberDepartment.execute(request.toCommand(memberId)));
     }
 
     @PostMapping("/{memberId}/approve")
