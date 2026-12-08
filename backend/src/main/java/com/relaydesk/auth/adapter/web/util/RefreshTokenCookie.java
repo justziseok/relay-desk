@@ -1,4 +1,4 @@
-package com.relaydesk.auth.adapter.web;
+package com.relaydesk.auth.adapter.web.util;
 
 import com.relaydesk.auth.config.AuthProperties;
 import org.springframework.http.ResponseCookie;

@@ -4,6 +4,7 @@ import com.relaydesk.auth.adapter.web.dto.LoginRequest;
 import com.relaydesk.auth.adapter.web.dto.SignUpRequest;
 import com.relaydesk.auth.adapter.web.dto.SignUpResponse;
 import com.relaydesk.auth.adapter.web.dto.TokenResponse;
+import com.relaydesk.auth.adapter.web.util.RefreshTokenCookie;
 import com.relaydesk.auth.application.LoginUseCase;
 import com.relaydesk.auth.application.LogoutUseCase;
 import com.relaydesk.auth.application.RefreshTokenUseCase;
