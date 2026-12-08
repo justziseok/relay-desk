@@ -1,0 +1,134 @@
+package com.relaydesk.auth.domain.member;
+
+import com.relaydesk.auth.domain.AuthError;
+import com.relaydesk.common.error.BusinessException;
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
+import jakarta.persistence.Id;
+import jakarta.persistence.Index;
+import jakarta.persistence.Table;
+import jakarta.persistence.UniqueConstraint;
+import java.time.Instant;
+import java.util.Locale;
+
+/** 가입하면 PENDING이고, 승인(ACTIVE)되어야 로그인할 수 있습니다. 부서는 id로만 참조합니다. */
+@Entity
+@Table(
+        uniqueConstraints = @UniqueConstraint(name = "uk_member_email", columnNames = "email"),
+        indexes = {
+                @Index(name = "idx_member_department_status", columnList = "department_id, status, id"),
+                @Index(name = "idx_member_status", columnList = "status, id")})
+public class Member {
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id;
+
+    @Column(nullable = false)
+    private String email;
+
+    @Column(nullable = false, length = 100)
+    private String passwordHash;
+
+    @Column(nullable = false, length = 50)
+    private String name;
+
+    @Column(nullable = false)
+    private long departmentId;
+
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 20)
+    private MemberRole role;
+
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 20)
+    private MemberStatus status;
+
+    @Column(nullable = false)
+    private Instant createdAt;
+
+    private Instant approvedAt;
+
+    private Instant rejectedAt;
+
+    protected Member() {
+    }
+
+    private Member(String email, String passwordHash, String name, long departmentId, Instant now) {
+        this.email = normalizeEmail(email);
+        this.passwordHash = passwordHash;
+        this.name = name;
+        this.departmentId = departmentId;
+        this.role = MemberRole.MEMBER;
+        this.status = MemberStatus.PENDING;
+        this.createdAt = now;
+    }
+
+    /** passwordHash는 이미 해시한 값입니다. 원문 비밀번호를 받지 않습니다. */
+    public static Member signUp(String email, String passwordHash, String name, long departmentId, Instant now) {
+        return new Member(email, passwordHash, name, departmentId, now);
+    }
+
+    /** 이메일은 대소문자를 구분하지 않으므로 저장과 조회 모두 이 값으로 합니다. */
+    public static String normalizeEmail(String email) {
+        return email.strip().toLowerCase(Locale.ROOT);
+    }
+
+    public void ensureCanLogIn() {
+        switch (status) {
+            case PENDING -> throw new BusinessException(AuthError.MEMBER_NOT_APPROVED);
+            case REJECTED -> throw new BusinessException(AuthError.MEMBER_REJECTED);
+            case ACTIVE -> {
+            }
+        }
+    }
+
+    public void approve(Instant now) {
+        requirePending();
+        status = MemberStatus.ACTIVE;
+        approvedAt = now;
+    }
+
+    public void reject(Instant now) {
+        requirePending();
+        status = MemberStatus.REJECTED;
+        rejectedAt = now;
+    }
+
+    private void requirePending() {
+        if (status != MemberStatus.PENDING) {
+            throw new BusinessException(AuthError.MEMBER_NOT_PENDING);
+        }
+    }
+
+    public Long getId() {
+        return id;
+    }
+
+    public String getEmail() {
+        return email;
+    }
+
+    public String getPasswordHash() {
+        return passwordHash;
+    }
+
+    public String getName() {
+        return name;
+    }
+
+    public long getDepartmentId() {
+        return departmentId;
+    }
+
+    public MemberRole getRole() {
+        return role;
+    }
+
+    public MemberStatus getStatus() {
+        return status;
+    }
+}
