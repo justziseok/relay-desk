@@ -1607,7 +1607,7 @@ public class CompletionRecordedAuditHandler implements OutboxHandler {
 | `auth/config/AuthProperties.java` | `@ConfigurationProperties("auth")` record. 시크릿 길이를 compact constructor에서 검사합니다 |
 | `auth/application/util/TokenIssuer.java` | 여러 유스케이스(로그인, 재발급)가 함께 쓰는 도우미라 `util/`에 둡니다. `subject`, `role`, `dept` 클레임을 넣습니다 |
 | `auth/application/service/MemberQueryService.java` | 조회 서비스라 `service/`에 둡니다 |
-| `auth/adapter/redis/RedisRefreshTokenStore.java` | `application/port/RefreshTokenStore` 구현. GETDEL로 읽으면서 지웁니다 |
-| `auth/adapter/web/RefreshTokenCookie.java` | 리프레시 토큰 쿠키를 만들고 지우는 도우미. `ResponseCookie`로 `HttpOnly`, `Secure`, `SameSite=Strict`, `Path=/api/v1/auth`, 14일을 겁니다 |
+| `auth/adapter/redis/RedisRefreshTokenStore.java` | `application/port/RefreshTokenStore` 구현. GETDEL로 읽으면서 지웁니다. 키는 토큰의 SHA-256 해시입니다 |
+| `auth/adapter/web/util/RefreshTokenCookie.java` | 리프레시 토큰 쿠키를 만들고 지우는 도우미. Controller도 dto도 아니라 `util/`에 둡니다. `ResponseCookie`로 `HttpOnly`, `Secure`, `SameSite=Strict`, `Path=/api/v1/auth`, 14일을 겁니다 |
 
 로그인과 재발급 응답 본문에는 액세스 토큰만 넣고, 리프레시 토큰은 `Set-Cookie`로만 보냅니다. 재발급 API는 `@CookieValue`로 읽습니다. 로그아웃은 저장소에서 지우고 `Max-Age=0` 쿠키를 보냅니다. 다른 컨텍스트 컨트롤러는 auth를 import하지 않고 위 `ChatController`처럼 `jwt.getSubject()`를 씁니다.
