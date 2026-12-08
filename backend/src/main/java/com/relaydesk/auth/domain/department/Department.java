@@ -26,10 +26,11 @@ public class Department {
     }
 
     private Department(String name, Instant now) {
-        if (name == null || name.isBlank() || name.length() > 50) {
+        String stripped = name == null ? "" : name.strip();
+        if (stripped.isEmpty() || stripped.length() > 50) {
             throw new IllegalArgumentException("부서 이름은 1~50자여야 합니다");
         }
-        this.name = name;
+        this.name = stripped;
         this.createdAt = now;
     }
 
@@ -43,5 +44,9 @@ public class Department {
 
     public String getName() {
         return name;
+    }
+
+    public Instant getCreatedAt() {
+        return createdAt;
     }
 }
