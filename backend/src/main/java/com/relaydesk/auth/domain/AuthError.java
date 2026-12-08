@@ -6,6 +6,7 @@ import com.relaydesk.common.error.ErrorKind;
 public enum AuthError implements ErrorCode {
     EMAIL_TAKEN(ErrorKind.CONFLICT),
     DEPARTMENT_NOT_FOUND(ErrorKind.NOT_FOUND),
+    DEPARTMENT_NAME_TAKEN(ErrorKind.CONFLICT),
     INVALID_CREDENTIALS(ErrorKind.UNAUTHORIZED),
     REFRESH_TOKEN_INVALID(ErrorKind.UNAUTHORIZED),
     MEMBER_NOT_APPROVED(ErrorKind.FORBIDDEN),
