@@ -86,6 +86,17 @@ public class Member {
         approval = approval.reject(now);
     }
 
+    public void review(SignUpDecision decision, Instant now) {
+        switch (decision) {
+            case APPROVE -> approve(now);
+            case REJECT -> reject(now);
+        }
+    }
+
+    public void moveTo(long departmentId) {
+        this.departmentId = departmentId;
+    }
+
     /** 마지막 ADMIN이 사라지지 않도록 자기 역할은 바꾸지 못합니다. */
     public void changeRole(MemberRole role, long changedBy) {
         if (Objects.equals(id, changedBy)) {

@@ -9,6 +9,9 @@ public interface DepartmentRepository {
 
     Optional<Department> findById(long id);
 
+    /** name은 Department.create가 다듬은 값이어야 합니다. */
+    boolean existsByName(String name);
+
     default Department getById(long id) {
         return findById(id).orElseThrow(() -> new BusinessException(AuthError.DEPARTMENT_NOT_FOUND));
     }

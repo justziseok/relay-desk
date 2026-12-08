@@ -43,6 +43,11 @@ public class MemberPersistenceAdapter implements MemberRepository, MemberReader 
         return jpa.existsByEmail(email);
     }
 
+    @Override
+    public Optional<Member> findByIdForUpdate(long id) {
+        return jpa.findLockedById(id);
+    }
+
     /** 조건이 없는 컬럼은 쿼리에서 빼야 (department_id, status, id) 인덱스를 탈 수 있습니다. */
     @Override
     public Slice<MemberView> findForAdmin(Long departmentId, MemberStatus status, KeysetPage page) {

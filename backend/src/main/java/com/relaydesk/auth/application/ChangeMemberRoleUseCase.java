@@ -17,7 +17,7 @@ public class ChangeMemberRoleUseCase {
 
     @Transactional
     public MemberView execute(ChangeMemberRoleCommand command) {
-        Member member = members.getById(command.memberId());
+        Member member = members.getByIdForUpdate(command.memberId());
         member.changeRole(command.role(), command.changedBy());
         return MemberView.from(member);
     }
