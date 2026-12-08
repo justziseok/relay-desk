@@ -1,8 +1,7 @@
 package com.relaydesk.auth.domain.member;
 
-import com.relaydesk.auth.domain.AuthError;
-import com.relaydesk.common.error.BusinessException;
 import jakarta.persistence.Column;
+import jakarta.persistence.Embedded;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
@@ -43,16 +42,11 @@ public class Member {
     @Column(nullable = false, length = 20)
     private MemberRole role;
 
-    @Enumerated(EnumType.STRING)
-    @Column(nullable = false, length = 20)
-    private MemberStatus status;
+    @Embedded
+    private MemberApproval approval;
 
     @Column(nullable = false)
     private Instant createdAt;
-
-    private Instant approvedAt;
-
-    private Instant rejectedAt;
 
     protected Member() {
     }
@@ -63,7 +57,7 @@ public class Member {
         this.name = name;
         this.departmentId = departmentId;
         this.role = MemberRole.MEMBER;
-        this.status = MemberStatus.PENDING;
+        this.approval = MemberApproval.pending();
         this.createdAt = now;
     }
 
@@ -78,30 +72,15 @@ public class Member {
     }
 
     public void ensureCanLogIn() {
-        switch (status) {
-            case PENDING -> throw new BusinessException(AuthError.MEMBER_NOT_APPROVED);
-            case REJECTED -> throw new BusinessException(AuthError.MEMBER_REJECTED);
-            case ACTIVE -> {
-            }
-        }
+        approval.ensureCanLogIn();
     }
 
     public void approve(Instant now) {
-        requirePending();
-        status = MemberStatus.ACTIVE;
-        approvedAt = now;
+        approval = approval.approve(now);
     }
 
     public void reject(Instant now) {
-        requirePending();
-        status = MemberStatus.REJECTED;
-        rejectedAt = now;
-    }
-
-    private void requirePending() {
-        if (status != MemberStatus.PENDING) {
-            throw new BusinessException(AuthError.MEMBER_NOT_PENDING);
-        }
+        approval = approval.reject(now);
     }
 
     public Long getId() {
@@ -129,6 +108,6 @@ public class Member {
     }
 
     public MemberStatus getStatus() {
-        return status;
+        return approval.status();
     }
 }
