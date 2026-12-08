@@ -102,6 +102,7 @@ backend/src/main/java/com/relaydesk/
 - 조회는 `application/service`의 `XxxQueryService`(`@Transactional(readOnly = true)`)에 둡니다.
 - `@Transactional`은 application에만 붙입니다. 외부 API 호출이 끼면 `TransactionTemplate`으로 나눕니다: 짧은 트랜잭션 → 트랜잭션 밖에서 외부 호출 → 결과를 반영하는 트랜잭션. LLM 응답은 수 초에서 수십 초 걸리므로 그동안 DB 커넥션을 잡지 않습니다.
 - 변경은 JPA 변경 감지로 저장하고, `save`는 새로 만들 때만 부릅니다.
+- 한 애그리거트를 바꾸는 유스케이스가 하나라도 행을 잠그면, 같은 애그리거트를 바꾸는 유스케이스는 모두 같은 방식으로 잠급니다. 변경 감지는 모든 컬럼을 UPDATE하므로, 잠그지 않은 쪽이 다른 유스케이스의 변경을 덮어씁니다([#91](https://github.com/justziseok/relay-desk/issues/91)).
 - 다른 컨텍스트가 부를 메서드는 `application/service`의 `XxxService`(예: `QuotaService`)에 모으고 값만 돌려줍니다. 호출하는 쪽 트랜잭션 안에서만 불려야 하면 `Propagation.MANDATORY`를 붙입니다.
 - 여기에 if 분기로 상태를 판단하는 업무 규칙이 생기면 domain으로 옮깁니다.
 - `ArchitectureTest`가 application(하위 도메인 패키지 포함) 바로 아래의 최상위 클래스 이름이 `UseCase`로 끝나는지 검사합니다.
