@@ -3,6 +3,7 @@ package com.relaydesk.auth.domain.member;
 import com.relaydesk.auth.domain.AuthError;
 import com.relaydesk.common.error.BusinessException;
 import jakarta.persistence.Column;
+import jakarta.persistence.Embedded;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
@@ -14,6 +15,7 @@ import jakarta.persistence.Table;
 import jakarta.persistence.UniqueConstraint;
 import java.time.Instant;
 import java.util.Locale;
+import java.util.Objects;
 
 /** 가입하면 PENDING이고, 승인(ACTIVE)되어야 로그인할 수 있습니다. 부서는 id로만 참조합니다. */
 @Entity
@@ -43,16 +45,11 @@ public class Member {
     @Column(nullable = false, length = 20)
     private MemberRole role;
 
-    @Enumerated(EnumType.STRING)
-    @Column(nullable = false, length = 20)
-    private MemberStatus status;
+    @Embedded
+    private MemberApproval approval;
 
     @Column(nullable = false)
     private Instant createdAt;
-
-    private Instant approvedAt;
-
-    private Instant rejectedAt;
 
     protected Member() {
     }
@@ -63,7 +60,7 @@ public class Member {
         this.name = name;
         this.departmentId = departmentId;
         this.role = MemberRole.MEMBER;
-        this.status = MemberStatus.PENDING;
+        this.approval = MemberApproval.pending();
         this.createdAt = now;
     }
 
@@ -78,30 +75,23 @@ public class Member {
     }
 
     public void ensureCanLogIn() {
-        switch (status) {
-            case PENDING -> throw new BusinessException(AuthError.MEMBER_NOT_APPROVED);
-            case REJECTED -> throw new BusinessException(AuthError.MEMBER_REJECTED);
-            case ACTIVE -> {
-            }
-        }
+        approval.ensureCanLogIn();
     }
 
     public void approve(Instant now) {
-        requirePending();
-        status = MemberStatus.ACTIVE;
-        approvedAt = now;
+        approval = approval.approve(now);
     }
 
     public void reject(Instant now) {
-        requirePending();
-        status = MemberStatus.REJECTED;
-        rejectedAt = now;
+        approval = approval.reject(now);
     }
 
-    private void requirePending() {
-        if (status != MemberStatus.PENDING) {
-            throw new BusinessException(AuthError.MEMBER_NOT_PENDING);
+    /** 마지막 ADMIN이 사라지지 않도록 자기 역할은 바꾸지 못합니다. */
+    public void changeRole(MemberRole role, long changedBy) {
+        if (Objects.equals(id, changedBy)) {
+            throw new BusinessException(AuthError.CANNOT_CHANGE_OWN_ROLE);
         }
+        this.role = role;
     }
 
     public Long getId() {
@@ -129,6 +119,18 @@ public class Member {
     }
 
     public MemberStatus getStatus() {
-        return status;
+        return approval.status();
+    }
+
+    public Instant getCreatedAt() {
+        return createdAt;
+    }
+
+    public Instant getApprovedAt() {
+        return approval.approvedAt();
+    }
+
+    public Instant getRejectedAt() {
+        return approval.rejectedAt();
     }
 }

@@ -7,6 +7,9 @@ import javax.crypto.spec.SecretKeySpec;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpMethod;
+import org.springframework.security.access.hierarchicalroles.RoleHierarchy;
+import org.springframework.security.access.hierarchicalroles.RoleHierarchyImpl;
 import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
@@ -21,7 +24,7 @@ import org.springframework.security.oauth2.server.resource.authentication.JwtAut
 import org.springframework.security.oauth2.server.resource.authentication.JwtGrantedAuthoritiesConverter;
 import org.springframework.security.web.SecurityFilterChain;
 
-/** /api/v1/auth/**만 공개합니다. 나머지는 Bearer 액세스 토큰이 필요하고, 토큰이 없으면 401입니다. */
+/** /api/v1/auth/**만 공개합니다. 나머지는 Bearer 액세스 토큰과 역할(ADMIN ⊃ DEPT_ADMIN ⊃ MEMBER)이 필요하고, 토큰이 없으면 401입니다. */
 @Configuration
 @EnableConfigurationProperties(AuthProperties.class)
 public class SecurityConfig {
@@ -33,10 +36,23 @@ public class SecurityConfig {
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers("/api/v1/auth/**", "/actuator/health", "/error").permitAll()
-                        .requestMatchers("/api/v1/admin/**").hasAnyRole("ADMIN", "DEPT_ADMIN")
-                        .anyRequest().authenticated())
+                        // 역할 변경·부서 이동·부서 관리는 ADMIN만, 나머지 관리 API는 DEPT_ADMIN부터입니다
+                        .requestMatchers(HttpMethod.PATCH, "/api/v1/admin/members/*/role",
+                                "/api/v1/admin/members/*/department").hasRole("ADMIN")
+                        .requestMatchers("/api/v1/admin/departments/**").hasRole("ADMIN")
+                        .requestMatchers("/api/v1/admin/**").hasRole("DEPT_ADMIN")
+                        .anyRequest().hasRole("MEMBER"))
                 .oauth2ResourceServer(oauth2 -> oauth2.jwt(Customizer.withDefaults()));
         return http.build();
+    }
+
+    /** 상위 역할이 하위 역할의 권한을 모두 가집니다. */
+    @Bean
+    public RoleHierarchy roleHierarchy() {
+        return RoleHierarchyImpl.fromHierarchy("""
+                ROLE_ADMIN > ROLE_DEPT_ADMIN
+                ROLE_DEPT_ADMIN > ROLE_MEMBER
+                """);
     }
 
     /** role 클레임(MEMBER, DEPT_ADMIN, ADMIN)을 ROLE_ 권한으로 바꿉니다. */

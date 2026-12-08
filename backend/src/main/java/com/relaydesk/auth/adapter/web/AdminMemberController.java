@@ -1,0 +1,57 @@
+package com.relaydesk.auth.adapter.web;
+
+import com.relaydesk.auth.adapter.web.dto.AdminMemberResponse;
+import com.relaydesk.auth.adapter.web.dto.ChangeRoleRequest;
+import com.relaydesk.auth.application.ChangeMemberRoleUseCase;
+import com.relaydesk.auth.application.service.AdminMemberQueryService;
+import com.relaydesk.auth.domain.member.AdminScope;
+import com.relaydesk.auth.domain.member.MemberRole;
+import com.relaydesk.auth.domain.member.MemberStatus;
+import com.relaydesk.common.pagination.KeysetPage;
+import com.relaydesk.common.web.CursorCodec;
+import com.relaydesk.common.web.dto.PageResponse;
+import jakarta.validation.Valid;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+
+@RestController
+@RequestMapping("/api/v1/admin/members")
+public class AdminMemberController {
+    private final AdminMemberQueryService queries;
+    private final ChangeMemberRoleUseCase changeMemberRole;
+
+    public AdminMemberController(AdminMemberQueryService queries, ChangeMemberRoleUseCase changeMemberRole) {
+        this.queries = queries;
+        this.changeMemberRole = changeMemberRole;
+    }
+
+    @GetMapping
+    public PageResponse<AdminMemberResponse> list(
+            @AuthenticationPrincipal Jwt jwt,
+            @RequestParam(required = false) MemberStatus status,
+            @RequestParam(required = false) Long departmentId,
+            @RequestParam(defaultValue = "20") int size,
+            @RequestParam(required = false) String cursor) {
+        KeysetPage page = new KeysetPage(CursorCodec.decode(cursor), size);
+        return PageResponse.from(queries.list(scope(jwt), departmentId, status, page), AdminMemberResponse::from);
+    }
+
+    @PatchMapping("/{memberId}/role")
+    public AdminMemberResponse changeRole(
+            @AuthenticationPrincipal Jwt jwt, @PathVariable long memberId, @RequestBody @Valid ChangeRoleRequest request) {
+        return AdminMemberResponse.from(changeMemberRole.execute(request.toCommand(Long.parseLong(jwt.getSubject()), memberId)));
+    }
+
+    /** 역할과 부서는 요청 값이 아니라 토큰의 클레임으로만 정합니다. */
+    private static AdminScope scope(Jwt jwt) {
+        return new AdminScope(Long.parseLong(jwt.getSubject()), MemberRole.valueOf(jwt.getClaimAsString("role")),
+                ((Number) jwt.getClaim("dept")).longValue());
+    }
+}

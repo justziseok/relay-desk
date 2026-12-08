@@ -11,7 +11,9 @@ public enum AuthError implements ErrorCode {
     MEMBER_NOT_APPROVED(ErrorKind.FORBIDDEN),
     MEMBER_REJECTED(ErrorKind.FORBIDDEN),
     MEMBER_NOT_FOUND(ErrorKind.NOT_FOUND),
-    MEMBER_NOT_PENDING(ErrorKind.CONFLICT);
+    MEMBER_NOT_PENDING(ErrorKind.CONFLICT),
+    DEPARTMENT_ACCESS_DENIED(ErrorKind.FORBIDDEN),
+    CANNOT_CHANGE_OWN_ROLE(ErrorKind.CONFLICT);
 
     private final ErrorKind kind;
 
