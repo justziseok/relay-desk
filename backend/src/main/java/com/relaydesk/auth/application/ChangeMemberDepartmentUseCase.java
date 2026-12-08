@@ -20,7 +20,7 @@ public class ChangeMemberDepartmentUseCase {
 
     @Transactional
     public MemberView execute(ChangeMemberDepartmentCommand command) {
-        Member member = members.getById(command.memberId());
+        Member member = members.getByIdForUpdate(command.memberId());
         departments.getById(command.departmentId());
         member.moveTo(command.departmentId());
         return MemberView.from(member);
