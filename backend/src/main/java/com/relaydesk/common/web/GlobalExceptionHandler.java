@@ -10,6 +10,7 @@ import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
 @RestControllerAdvice
 public class GlobalExceptionHandler {
@@ -34,6 +35,13 @@ public class GlobalExceptionHandler {
                 .collect(Collectors.joining(", "));
         return ResponseEntity.badRequest()
                 .body(new ErrorResponse(ErrorKind.INVALID.name(), "요청 값이 올바르지 않습니다: " + fields));
+    }
+
+    /** 숫자가 아닌 size 같은 값은 응답에 싣지 않고 파라미터 이름만 알려 줍니다. */
+    @ExceptionHandler(MethodArgumentTypeMismatchException.class)
+    public ResponseEntity<ErrorResponse> typeMismatch(MethodArgumentTypeMismatchException e) {
+        return ResponseEntity.badRequest()
+                .body(new ErrorResponse(ErrorKind.INVALID.name(), "요청 값이 올바르지 않습니다: " + e.getName()));
     }
 
     private static HttpStatus toStatus(ErrorKind kind) {
